@@ -11,6 +11,7 @@ import {
   type TelegramFileRef,
   TelegramRestartedError,
 } from '../../../src/telegram/client';
+import { DownloadStalledError } from '../../../src/telegram/download';
 
 const MY_USER_ID = 5_000_001;
 
@@ -495,5 +496,110 @@ describe('reading Saved Messages', () => {
         messageId: MSG_ID,
       }),
     ).rejects.toThrow(/no longer available/);
+  });
+
+  // Detects: DownloadStalledError immediately failing Saved Messages copying instead of refreshing via getMessage and
+  // retrying with backoff, or exhausted retries failing without non-PII diagnostic context (message ID, type, size, run).
+  it('recovers automatically from DownloadStalledError and attaches diagnostics if all retries still stall', async () => {
+    const MSG_ID = 15 * 2 ** 20;
+    const waits: (number | null)[] = [];
+    let getMessageCalls = 0;
+    let downloadCalls = 0;
+    let stallUntilAttempt = 2;
+
+    const invoke = async (query: { _: string; [key: string]: unknown }) => {
+      switch (query._) {
+        case 'getMe':
+          return { _: 'user', id: MY_USER_ID };
+        case 'createPrivateChat':
+          return { _: 'chat', id: MY_USER_ID };
+        case 'getMessage':
+          getMessageCalls++;
+          return {
+            _: 'message',
+            id: MSG_ID,
+            date: 1_700_000_001,
+            content: {
+              _: 'messageDocument',
+              caption: { _: 'formattedText', text: '', entities: [] },
+              document: {
+                _: 'document',
+                file_name: 'clip.mp4',
+                mime_type: 'video/mp4',
+                document: {
+                  _: 'file',
+                  id: 200 + getMessageCalls,
+                  size: 165 * 1024,
+                  expected_size: 165 * 1024,
+                  remote: { _: 'remoteFile', id: `remote-${getMessageCalls}` },
+                },
+              },
+            },
+          };
+        default:
+          throw new Error(`not simulated: ${query._}`);
+      }
+    };
+
+    const client = {
+      invoke,
+      get run() {
+        return 1;
+      },
+      withFileRef: async () => {
+        throw new Error('should use withDownloadedFile pinned to run');
+      },
+      async withDownloadedFile<T>(
+        fileId: number,
+        use: (size: number, readChunks: (onChunk: (chunk: Uint8Array) => Promise<void>) => Promise<void>) => Promise<T>,
+      ): Promise<T> {
+        downloadCalls++;
+        if (downloadCalls <= stallUntilAttempt) {
+          throw new DownloadStalledError(64 * 1024, 165 * 1024, 90_000);
+        }
+        const data = new TextEncoder().encode(`recovered-${fileId}`);
+        return use(data.length, async (onChunk) => onChunk(data));
+      },
+    } as unknown as Pick<TelegramClient, 'invoke' | 'run' | 'withFileRef' | 'withDownloadedFile'>;
+
+    const source = savedMessagesOf(client, { downloadRetryDelaysMs: [10] });
+    const received: Uint8Array[] = [];
+    await source.withMedia!(
+      { file: { run: 1, fileId: 1, remoteId: 'r1' }, size: 165 * 1024, contentType: 'video/mp4' },
+      async (_size, readChunks) => {
+        await readChunks(async (chunk) => {
+          received.push(chunk);
+        });
+      },
+      undefined,
+      { messageId: MSG_ID, onWait: (until) => waits.push(until) },
+    );
+    expect(downloadCalls).toBe(3);
+    expect(getMessageCalls).toBe(2);
+    expect(new TextDecoder().decode(received[0])).toBe('recovered-202');
+    expect(waits.length).toBe(2);
+
+    // When every retry stalls, fail with diagnostic context and preserve DownloadStalledError as cause.
+    downloadCalls = 0;
+    stallUntilAttempt = 99;
+    let caught: Error | null = null;
+    try {
+      await source.withMedia!(
+        { file: { run: 1, fileId: 1, remoteId: 'r1' }, size: 165 * 1024, contentType: 'video/mp4' },
+        async () => undefined,
+        undefined,
+        { messageId: MSG_ID },
+      );
+    } catch (error) {
+      caught = error as Error;
+    }
+    expect(caught).toBeInstanceOf(Error);
+    expect(caught?.cause).toBeInstanceOf(DownloadStalledError);
+    expect(caught?.message).toContain('64 of 165 KB received');
+    expect(caught?.message).toContain(`msg ${MSG_ID}`);
+    expect(caught?.message).toContain('video/mp4');
+    expect(caught?.message).toContain('165 KB');
+    expect(caught?.message).toContain('run 1');
+    expect(caught?.message).toContain('3 attempts');
   });
 });

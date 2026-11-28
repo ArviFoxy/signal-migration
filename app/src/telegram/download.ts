@@ -90,9 +90,8 @@ export async function downloadWithStallLimit(
   }).finally(() => (finished = true));
   // Avoid unhandled rejections if we exit early on stall or abort while downloadFile settles later.
   download.catch(() => undefined);
-  const cancelDownload = () => {
-    void invoke({ _: 'cancelDownloadFile', file_id: fileId, only_if_pending: false }).catch(() => undefined);
-  };
+  const cancelDownload = () =>
+    invoke({ _: 'cancelDownloadFile', file_id: fileId, only_if_pending: false }).catch(() => undefined);
   let received = 0;
   let total = 0;
   let progressAt = Date.now();
@@ -140,7 +139,8 @@ export async function downloadWithStallLimit(
       }
       const idleMs = Date.now() - progressAt;
       if (idleMs >= limitMs) {
-        cancelDownload();
+        // Wait briefly for TDLib to finish cancelling before callers delete the partial file or retry.
+        await raceWait(cancelDownload(), pollMs, undefined, cancel);
         throw new DownloadStalledError(received, total, limitMs);
       }
       if (idleMs >= WAITING_NOTIFY_MS) setWaiting(true);

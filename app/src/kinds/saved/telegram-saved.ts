@@ -6,6 +6,7 @@
 // or its file reference expired since the history was read.
 
 import type * as Td from 'tdlib-types';
+import { errorMessage } from '../../core/errors';
 import {
   type TelegramClient,
   TelegramError,
@@ -13,6 +14,7 @@ import {
   TelegramRestartedError,
   untilNotRestarted,
 } from '../../telegram/client';
+import { DownloadStalledError } from '../../telegram/download';
 import { patiently } from '../../telegram/patiently';
 import { type SavedMedia, type SavedMessage, savedMessageOf } from './messages';
 
@@ -34,7 +36,7 @@ export interface SavedSource {
    * `use` completes. Optional in text-only test doubles.
    */
   withMedia?<T>(
-    media: Pick<SavedMedia, 'file' | 'size'>,
+    media: Pick<SavedMedia, 'file' | 'size'> & Partial<Pick<SavedMedia, 'contentType'>>,
     use: (size: number, readChunks: (onChunk: (chunk: Uint8Array) => Promise<void>) => Promise<void>) => Promise<T>,
     cancel?: AbortSignal,
     options?: SavedMediaOptions,
@@ -65,6 +67,7 @@ function abortableWait(ms: number, cancel?: AbortSignal): Promise<void> {
 }
 
 function isDownloadRetryableError(error: unknown): boolean {
+  if (error instanceof DownloadStalledError) return true;
   return (
     error instanceof TelegramError &&
     error.code === 400 &&
@@ -72,6 +75,20 @@ function isDownloadRetryableError(error: unknown): boolean {
       /file.?reference/i.test(error.message) ||
       /no valid file reference/i.test(error.message))
   );
+}
+
+/** Attaches non-PII diagnostic details (message ID, MIME type, size, TDLib run, attempts) when media retries fail. */
+function withDownloadDiagnostics(
+  error: unknown,
+  info: { messageId: number; contentType?: string; size: number; run: number; attempts: number },
+): Error {
+  const parts = [`msg ${info.messageId}`];
+  if (info.contentType) parts.push(info.contentType);
+  if (info.size > 0) parts.push(`${Math.round(info.size / 1024)} KB`);
+  parts.push(`run ${info.run}`);
+  if (info.attempts > 1) parts.push(`${info.attempts} attempts`);
+  console.warn('[saved-media] download failed', { ...info, error });
+  return new Error(`${errorMessage(error)} [${parts.join(', ')}]`, { cause: error });
 }
 
 export function savedMessagesOf(
@@ -184,6 +201,7 @@ export function savedMessagesOf(
       let file = media.file;
       let refreshedInRun = -1;
       let retryAttempt = 0;
+      let attempts = 0;
 
       return untilNotRestarted(async () => {
         for (;;) {
@@ -195,16 +213,28 @@ export function savedMessagesOf(
             file = await reloadInRun(run);
             refreshedInRun = run;
           }
+          attempts++;
           try {
             return await downloadInRun(file, run);
           } catch (error) {
-            if (cancel?.aborted || !isDownloadRetryableError(error)) throw error;
+            if (cancel?.aborted || error instanceof TelegramRestartedError) throw error;
+            if (!isDownloadRetryableError(error)) {
+              throw error;
+            }
             if (refreshedInRun !== run) {
               file = await reloadInRun(run);
               refreshedInRun = run;
               continue;
             }
-            if (retryAttempt >= retryDelaysMs.length) throw error;
+            if (retryAttempt >= retryDelaysMs.length) {
+              throw withDownloadDiagnostics(error, {
+                messageId,
+                contentType: media.contentType,
+                size: media.size,
+                run,
+                attempts,
+              });
+            }
             const waitMs = retryDelaysMs[retryAttempt++];
             onWait?.(Date.now() + waitMs);
             try {
