@@ -520,12 +520,20 @@ export class MigrationApp extends LightElement {
     switch (banner.kind) {
       case 'none':
         return nothing;
-      case 'notice':
+      case 'notice': {
+        // Keep trailing debug context (`(TDLib: ...)` or `[msg ..., run ...]`) readable and copyable in a quieter
+        // monospace line below the plain message so expected recoveries don't look alarming.
+        const split = /^(.*?)\s+(\(TDLib: .+\)|\[[^\]]+\])$/.exec(banner.message);
+        const headline = split ? split[1] : banner.message;
+        const detail = split ? split[2] : null;
         return html`<div
           role="alert"
           class="fixed bottom-6 left-1/2 z-50 flex w-[min(560px,calc(100vw-32px))] -translate-x-1/2 items-start gap-3 rounded-xl bg-ink px-4 py-3 text-sm text-white shadow-[0_8px_32px_rgba(20,20,30,0.3)]"
         >
-          <span class="flex-1">${banner.message}</span>
+          <span class="min-w-0 flex-1">
+            <span class="block">${headline}</span>
+            ${detail ? html`<span class="mt-1 block font-mono text-xs break-words text-white/65">${detail}</span>` : nothing}
+          </span>
           ${
             banner.retryable
               ? html`<button type="button" class="cursor-pointer font-semibold text-white" @click=${() => w.tryAgain()}>
@@ -545,6 +553,7 @@ export class MigrationApp extends LightElement {
             ×
           </button>
         </div>`;
+      }
       default:
         return assertNever(banner);
     }

@@ -6,6 +6,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import type * as Td from 'tdlib-types';
 import { telegramSource } from '../src/kinds/stickers/telegram-packs';
 import {
+  formatTdlibFatalDetail,
   type LoginCopies,
   readCurrentSessionLabel,
   TelegramClient,
@@ -223,7 +224,10 @@ it('passes on no change of the login state when TDLib restarts', async () => {
   currentRun().crash();
   await client.invoke({ _: 'getInstalledStickerSets', sticker_type: { _: 'stickerTypeRegular' } });
   expect(states).toEqual(before);
-  expect(fatalErrors).toEqual([['Aborted()', true]]);
+  expect(fatalErrors).toHaveLength(1);
+  expect(fatalErrors[0][0]).toContain('Aborted()');
+  expect(fatalErrors[0][0]).toContain('run 1');
+  expect(fatalErrors[0][1]).toBe(true);
 });
 
 // Detects: requests waiting forever on a TDLib that stopped before a login was saved (a clear that never ends); a
@@ -248,7 +252,11 @@ it('stops a client whose TDLib stopped before a login was saved', async () => {
   await expect(request).rejects.not.toBeInstanceOf(TelegramRestartedError);
   const later = client.invoke({ _: 'getInstalledStickerSets', sticker_type: { _: 'stickerTypeRegular' } });
   await expect(later).rejects.not.toBeInstanceOf(TelegramRestartedError);
-  expect(fatalErrors).toEqual([['Aborted()', false]]);
+  expect(fatalErrors).toHaveLength(1);
+  expect(fatalErrors[0][0]).toContain('Aborted()');
+  expect(fatalErrors[0][0]).toContain('run 1');
+  expect(fatalErrors[0][0]).toContain('during requestQrCodeAuthentication');
+  expect(fatalErrors[0][1]).toBe(false);
   expect(SimulatedTdlib.runs.length).toBe(1);
 });
 
@@ -526,4 +534,27 @@ it('reads the current Telegram session model and app line from getActiveSessions
     throw new Error('network error');
   }) as unknown as Td.Invoke;
   await expect(readCurrentSessionLabel(failing)).resolves.toBeNull();
+});
+
+// Detects: TDLib crash diagnostics losing WebAssembly function offsets, JS stack frames, error class names, or
+// active query context needed to debug TDLib crashes.
+it('formats TDLib fatal error diagnostics with WASM frame, JS frame, run number, and active query', () => {
+  const wasmErr = new Error('memory access out of bounds');
+  wasmErr.name = 'RuntimeError';
+  wasmErr.stack = [
+    'RuntimeError: memory access out of bounds',
+    '    at wasm://wasm/0123abcd:wasm-function[14823]:0x4f1a2c',
+    '    at TdClient.receive (https://example.invalid/assets/worker.js:841:28)',
+  ].join('\n');
+  expect(formatTdlibFatalDetail(wasmErr, { run: 2, inFlight: ['downloadFile', 'getFile'], lastQuery: 'getFile' })).toBe(
+    'RuntimeError: memory access out of bounds @ wasm-function[14823]:0x4f1a2c · run 2 · during downloadFile, getFile',
+  );
+
+  const jsErr = new Error('Aborted()');
+  jsErr.stack = ['Error: Aborted()', '    at TdClient.receive (https://example.invalid/assets/worker.js:841:28)'].join(
+    '\n',
+  );
+  expect(formatTdlibFatalDetail(jsErr, { run: 1, inFlight: [], lastQuery: 'getChatHistory' })).toBe(
+    'Aborted() @ TdClient.receive (worker.js:841:28) · run 1 · after getChatHistory',
+  );
 });

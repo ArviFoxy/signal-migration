@@ -216,6 +216,50 @@ export class TelegramError extends Error {
   }
 }
 
+/** Extracts the most useful crashing frame (WASM function+offset or shortened file:line:col) from an Error stack. */
+function topStackFrame(stack: string | undefined): string | null {
+  if (!stack) return null;
+  const lines = stack
+    .split('\n')
+    .map((line) => line.trim())
+    .filter(Boolean);
+  // Prefer a WebAssembly frame in the top few frames so WASM traps pinpoint the exact function + bytecode offset.
+  for (const line of lines.slice(0, 8)) {
+    const wasm = /wasm-function\[\d+\]:0x[0-9a-f]+/i.exec(line);
+    if (wasm) return wasm[0];
+  }
+  for (const line of lines) {
+    if (!line.startsWith('at ') && !line.includes('@')) continue;
+    const cleaned = line.replace(/^at\s+/, '');
+    // Match `fn (url:line:col)` or `url:line:col` or `fn@url:line:col` and strip origin/directories.
+    const loc = /([^/\s(@)]+:\d+:\d+)\)?$/.exec(cleaned);
+    if (!loc) continue;
+    const fn = /^(?:([^( @]+)\s*\(|([^@]+)@)/.exec(cleaned);
+    const fnName = fn?.[1] ?? fn?.[2];
+    return fnName && fnName !== 'Object.<anonymous>' ? `${fnName} (${loc[1]})` : loc[1];
+  }
+  return null;
+}
+
+/**
+ * Formats a TDLib `updateFatalError` payload into a compact, non-PII diagnostic line suitable for bug reports:
+ * error name/message, top WASM or JS frame, TDLib run number, and active/last TDLib method name.
+ */
+export function formatTdlibFatalDetail(
+  error: unknown,
+  context: { run: number; inFlight?: readonly string[]; lastQuery?: string | null },
+): string {
+  const message = errorMessage(error);
+  const name = error instanceof Error && error.name && error.name !== 'Error' ? error.name : null;
+  const head = name && !message.startsWith(`${name}:`) ? `${name}: ${message}` : message;
+  const frame = error instanceof Error ? topStackFrame(error.stack) : null;
+  const parts = [frame ? `${head} @ ${frame}` : head, `run ${context.run}`];
+  const inFlight = context.inFlight?.filter(Boolean) ?? [];
+  if (inFlight.length > 0) parts.push(`during ${inFlight.join(', ')}`);
+  else if (context.lastQuery) parts.push(`after ${context.lastQuery}`);
+  return parts.join(' · ');
+}
+
 /** A request TDLib did not answer because it stopped after an internal error; it can be sent again. */
 export class TelegramRestartedError extends Error {
   constructor() {
@@ -290,6 +334,10 @@ export class TelegramClient {
   #prevCleanup: Promise<void> = Promise.resolve();
   /** Reference count of active readers per `${run}:${fileId}` so deleteFile waits for sibling readers. */
   #activeFileReaders = new Map<string, number>();
+  /** Active TDLib method names (no payloads/PII) by sequence ID, for crash diagnostics. */
+  #nextQuerySeq = 0;
+  #inFlight = new Map<number, string>();
+  #lastQuery: string | null = null;
   /** Fails every request once the client has stopped for good. */
   #stopped: Promise<never>;
   #stop: (error: Error) => void = () => undefined;
@@ -339,6 +387,7 @@ export class TelegramClient {
     this.#runController = new AbortController();
     const run = ++this.#run;
     this.#activeFileReaders.clear();
+    this.#inFlight.clear();
     const usable = this.#startRun(run, delayMs, prevCleanup);
     usable.catch(() => undefined);
     return usable;
@@ -396,7 +445,10 @@ export class TelegramClient {
     if (run !== this.#run || this.#isStopped) return;
     if (update._ === 'updateFatalError') {
       const error = (update as { error?: unknown }).error;
-      this.#onFatal(errorMessage(error));
+      const inFlight = [...new Set(this.#inFlight.values())];
+      const detail = formatTdlibFatalDetail(error, { run, inFlight, lastQuery: this.#lastQuery });
+      console.warn('[tdlib] fatal error', { run, inFlight, lastQuery: this.#lastQuery, error });
+      this.#onFatal(detail);
       return;
     }
     if (update._ !== 'updateAuthorizationState') return;
@@ -508,14 +560,21 @@ export class TelegramClient {
     if (this.#isStopped || !this.#td) throw new Error('the Telegram connection was closed');
     if (pinnedRun !== undefined && this.#run !== pinnedRun) throw new TelegramRestartedError();
     const runAtSend = this.#run;
-    const response = await Promise.race([this.#stopped, this.#runEnded, this.#td.send(query)]).catch(
-      (error: unknown) => {
+    const method = String(query['@type'] ?? 'unknown');
+    const seq = ++this.#nextQuerySeq;
+    this.#inFlight.set(seq, method);
+    this.#lastQuery = method;
+    let response: TdObject;
+    try {
+      response = await Promise.race([this.#stopped, this.#runEnded, this.#td.send(query)]).catch((error: unknown) => {
         const tdError = error as { '@type'?: string; code?: number; message?: string } | null;
         if (tdError?.['@type'] === 'error')
           throw new TelegramError(tdError.code ?? 0, tdError.message ?? 'unknown error');
         throw error;
-      },
-    );
+      });
+    } finally {
+      this.#inFlight.delete(seq);
+    }
     if (pinnedRun !== undefined && this.#run !== runAtSend) throw new TelegramRestartedError();
     return response;
   }

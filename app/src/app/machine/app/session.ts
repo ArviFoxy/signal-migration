@@ -27,7 +27,7 @@ const isSavedEvent = (event: AppEvent): event is SavedEvent => event.type.starts
 function noticeAfter(notice: string | null, event: AppEvent, state: SessionState): string | null {
   if (event.type === 'telegram/fatal')
     return event.restarted
-      ? `Telegram's library stopped after an internal error and was restarted. (TDLib: ${event.error})`
+      ? `Telegram's library restarted automatically after a known TDLib issue. No progress was lost; the migration is continuing as normal. (TDLib: ${event.error})`
       : `Telegram's library stopped after an internal error. (TDLib: ${event.error})`;
   if (event.type === 'signal/unlinked-from-phone' && state.signal.kind === 'linked')
     return 'Signal was unlinked from your phone. Link it again to continue.';
