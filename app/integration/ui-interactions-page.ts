@@ -831,6 +831,132 @@ const uiTests = {
       sigText: sig.textContent ?? '',
     };
   },
+
+  async migrateStepIndependentEtas() {
+    const host = clearBody();
+    let clockMs = 1_000_000;
+    const makePack = (rank: number, state: 'in-signal' | 'uploading' | 'to-upload') => ({
+      pack: {
+        setId: `s${rank}`,
+        title: `Pack ${rank}`,
+        stickers: Array.from({ length: 10 }, (_, i) => ({
+          fileId: rank * 100 + i,
+          uniqueId: `u-${rank}-${i}`,
+          emoji: '🦊',
+          format: 'webp' as const,
+          thumbnail: null,
+        })),
+      },
+      rank,
+      identity: { sourceId: new Uint8Array(32), lookupKey: new Uint8Array(32) },
+      selected: true,
+      state,
+      packId: null,
+      packKey: null,
+      thumbnails: [],
+      prepared: false,
+      progress: state === 'uploading' ? { done: 0, total: 10 } : null,
+      conversion: null,
+      error: null,
+    });
+    const entries = Array.from({ length: 14 }, (_, i) => makePack(i + 1, i === 0 ? 'uploading' : 'to-upload'));
+    const migration = new EventTarget() as unknown as MigrateStep['migration'] & {
+      entries: typeof entries;
+      selected: typeof entries;
+      current: (typeof entries)[number] | null;
+      uploadQueue: typeof entries;
+      phase: string;
+      uploadAllowedAt: number | null;
+      uploadIntervalMs: number;
+      announceError: string | null;
+      unannounced: number;
+      stopReason: string | null;
+      wasOnSignal: () => boolean;
+      wasAlreadyInSignal: () => boolean;
+    };
+    Object.assign(migration, {
+      entries,
+      selected: entries,
+      current: entries[0],
+      uploadQueue: entries,
+      phase: 'running',
+      uploadAllowedAt: null,
+      uploadIntervalMs: 72 * 60_000,
+      announceError: null,
+      unannounced: 0,
+      stopReason: null,
+      wasOnSignal: () => false,
+      wasAlreadyInSignal: () => false,
+    });
+
+    const el = document.createElement('migrate-step') as MigrateStep;
+    el.now = () => clockMs;
+    el.stickers = true;
+    el.migration = migration;
+    el.run = { ended: false, completed: false, canRetry: false, failed: false, ending: false, finished: false };
+    el.saved = { kind: 'ready', toCopy: 100, copied: 0, completedWork: 0, remainingWork: 620, wait: null };
+    host.appendChild(el);
+    await el.updateComplete;
+
+    const savedText = () => el.querySelector('section[aria-label="Saved Messages"]')?.textContent ?? '';
+    const packsText = () => el.querySelector('section[aria-label="Sticker packs"]')?.textContent ?? '';
+    const initialSaved = savedText();
+    const initialPacks = packsText();
+
+    // Advance Saved Messages alone (20 work in 10s => 2 work/s; 600 remaining => 300s = About 5 min left).
+    clockMs += 5_000;
+    el.saved = { kind: 'ready', toCopy: 100, copied: 2, completedWork: 10, remainingWork: 610, wait: null };
+    await el.updateComplete;
+    clockMs += 5_000;
+    el.saved = { kind: 'ready', toCopy: 100, copied: 4, completedWork: 20, remainingWork: 600, wait: null };
+    await el.updateComplete;
+    const savedWarmedUp = savedText();
+    const packsStillWarming = packsText();
+
+    // Advance Sticker packs independently (2 packs / 20 work in 10s active => 120 remaining = ~1 min, wait: make it slower
+    // so it's unambiguously "About 2 min left": 20 work in 20s => 1 work/s, 120 remaining => 120s = About 2 min left).
+    clockMs += 5_000;
+    entries[0].state = 'in-signal';
+    entries[0].progress = null;
+    entries[1].state = 'uploading';
+    entries[1].progress = { done: 0, total: 10 };
+    migration.current = entries[1];
+    migration.dispatchEvent(new Event('change'));
+    await el.updateComplete;
+
+    clockMs += 5_000;
+    entries[1].state = 'in-signal';
+    entries[1].progress = null;
+    entries[2].state = 'uploading';
+    entries[2].progress = { done: 0, total: 10 };
+    migration.current = entries[2];
+    migration.dispatchEvent(new Event('change'));
+    await el.updateComplete;
+    const packsWarmedUp = packsText();
+
+    // Pause Saved Messages on a 2-minute rate limit: its ETA jumps by 2 min while Sticker packs stays independent.
+    el.saved = {
+      kind: 'ready',
+      toCopy: 100,
+      copied: 4,
+      completedWork: 20,
+      remainingWork: 600,
+      wait: { service: 'Signal', until: clockMs + 120_000 },
+    };
+    await el.updateComplete;
+    const savedThrottled = savedText();
+    const packsWhileSavedThrottled = packsText();
+
+    return {
+      initialSaved,
+      initialPacks,
+      savedWarmedUp,
+      packsStillWarming,
+      packsWarmedUp,
+      savedThrottled,
+      packsWhileSavedThrottled,
+    };
+  },
 };
 
 declare global {

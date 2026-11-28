@@ -35,6 +35,28 @@ export function messagesToCopy(messages: readonly SavedMessage[], from: number |
 export const notYetSent = (messages: readonly SavedMessage[], sentUpTo: number | null): SavedMessage[] =>
   sentUpTo === null ? [...messages] : messages.filter((message) => message.id > sentUpTo);
 
+/** Bytes of media roughly equivalent to one message's send overhead for ETA weighting. */
+export const SAVED_BYTES_PER_MESSAGE_UNIT = 256_000;
+
+/** Work weight of one saved message: 1 unit per message plus media transfer weight. */
+export const savedMessageWork = (message: SavedMessage): number =>
+  1 + (message.media?.size ?? 0) / SAVED_BYTES_PER_MESSAGE_UNIT;
+
+/** Weighted completed and remaining work for `messagesToCopy` given `sentUpTo` (last sent Telegram message ID). */
+export function savedWorkProgress(
+  messages: readonly SavedMessage[],
+  sentUpTo: number | null,
+): { completedWork: number; remainingWork: number } {
+  let completedWork = 0;
+  let remainingWork = 0;
+  for (const message of messages) {
+    const work = savedMessageWork(message);
+    if (sentUpTo !== null && message.id <= sentUpTo) completedWork += work;
+    else remainingWork += work;
+  }
+  return { completedWork, remainingWork };
+}
+
 export type LeftOut = { tooLarge: number; other: number };
 
 /** How many messages from `from` on are not copied, by the reason. */

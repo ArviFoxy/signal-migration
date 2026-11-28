@@ -8,6 +8,7 @@
 import { html, nothing, type PropertyValues, type TemplateResult } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
 import type { FriendsState } from '../../../app/workflow';
+import { formatEta } from '../../../core/eta';
 import {
   icons,
   LightElement,
@@ -33,12 +34,8 @@ type Group = Extract<ChatEntry, { kind: 'group' }>;
 type View = 'chats' | 'people';
 
 /** The time left in words, once it can be estimated. */
-function timeLeft(seconds: number | null): string | typeof nothing {
-  if (seconds === null) return nothing;
-  if (seconds < 50) return 'Less than a minute left';
-  const minutes = Math.round(seconds / 60);
-  return `About ${minutes} minute${minutes === 1 ? '' : 's'} left`;
-}
+const timeLeft = (seconds: number | null): string | typeof nothing =>
+  formatEta(seconds === null ? null : seconds * 1000) ?? nothing;
 
 const initials = (name: string) =>
   name

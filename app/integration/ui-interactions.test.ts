@@ -386,6 +386,31 @@ describe('UI interactions in real Chrome', () => {
     expect(mobile.result.stacked).toBe(true);
     expect(mobile.result.overflow).toBeLessThanOrEqual(1);
   });
+
+  // Detects: Saved Messages and Sticker packs lacking independent ETAs, showing premature ETAs before warm-up, or
+  // Saved Messages rate-limit waits leaking into Sticker packs' ETA.
+  it('computes and displays independent ETAs for Saved Messages and Sticker packs on <migrate-step>', async () => {
+    const { result, errors } = await runHarness<{
+      initialSaved: string;
+      initialPacks: string;
+      savedWarmedUp: string;
+      packsStillWarming: string;
+      packsWarmedUp: string;
+      savedThrottled: string;
+      packsWhileSavedThrottled: string;
+    }>('migrateStepIndependentEtas');
+    expect(errors).toEqual([]);
+    expect(result.initialSaved).toContain('Copying to Note to Self…');
+    expect(result.initialSaved).not.toMatch(/left/i);
+    expect(result.initialPacks).toContain('Working on Pack 1');
+    expect(result.initialPacks).not.toMatch(/left/i);
+    expect(result.savedWarmedUp).toContain('Copying to Note to Self · About 5 min left');
+    expect(result.packsStillWarming).not.toMatch(/left/i);
+    expect(result.packsWarmedUp).toMatch(/Working on Pack 3 · About \d+ min left/);
+    expect(result.savedThrottled).toContain("Waiting for Signal's rate limit");
+    expect(result.savedThrottled).toContain('About 7 min left');
+    expect(result.packsWhileSavedThrottled).toMatch(/Working on Pack 3 · About \d+ min left/);
+  });
 });
 
 describe('fixture-wide UI invariants', () => {

@@ -458,10 +458,18 @@ export class MigrationApp extends LightElement {
                 ? { kind: 'failed' }
                 : { kind: 'looking' };
         const savedCopy = w.savedCopy;
+        const savedWork = w.savedWork;
         const saved: MigrateSaved | null = !w.chosen.saved
           ? null
           : savedCopy
-            ? { kind: 'ready', toCopy: savedCopy.toCopy, copied: savedCopy.copied, wait: w.savedWait }
+            ? {
+                kind: 'ready',
+                toCopy: savedCopy.toCopy,
+                copied: savedCopy.copied,
+                completedWork: savedWork?.completedWork,
+                remainingWork: savedWork?.remainingWork,
+                wait: w.savedWait,
+              }
             : w.saved.kind === 'failed'
               ? { kind: 'failed' }
               : { kind: 'reading' };
