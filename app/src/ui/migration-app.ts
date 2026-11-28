@@ -298,7 +298,7 @@ export class MigrationApp extends LightElement {
       )}
       <fieldset class="flex min-w-0 flex-col gap-3">
         <legend class="mb-3 text-sm font-semibold">From Telegram</legend>
-        ${choice('stickers', 'Sticker packs')} ${choice('friends', 'Find your Telegram friends on Signal')}
+        ${choice('stickers', 'Sticker packs')} ${choice('friends', 'Find Telegram friends on Signal (by phone number)')}
         ${choice('saved', 'Saved Messages')}
       </fieldset>
       ${stickyFooter(
