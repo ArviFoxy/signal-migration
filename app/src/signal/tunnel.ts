@@ -48,7 +48,7 @@ export class RelayLink {
   flush(): void {
     if (this.#closed || this.#socket.readyState !== WebSocket.OPEN) return;
     const encrypted = this.#endpoint.takeEncrypted();
-    if (encrypted.length > 0) this.#socket.send(encrypted);
+    if (encrypted.length > 0) this.#socket.send(encrypted as Uint8Array<ArrayBuffer>);
   }
 
   #detachAndClose(): void {
