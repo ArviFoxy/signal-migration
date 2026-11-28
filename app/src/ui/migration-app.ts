@@ -473,6 +473,8 @@ export class MigrationApp extends LightElement {
           .friends=${friends}
           .saved=${saved}
           .run=${w.migrationRun}
+          .signalDeviceName=${w.signal.deviceName}
+          .telegramSession=${w.telegramSessionLabel}
           @retry=${() => w.tryAgain()}
           @finish=${() => w.finish()}
           @back-to-start=${() => w.goTo('start')}

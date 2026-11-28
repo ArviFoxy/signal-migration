@@ -793,6 +793,44 @@ const uiTests = {
       nonePreviewText,
     };
   },
+
+  async doneStepDoubleCheckColumns() {
+    const host = clearBody();
+    const { workflow } = makeWorkflow({
+      ...session({
+        telegram: { kind: 'off', method: 'qr', signedOut: true, error: null },
+        signal: { kind: 'off', deviceName: 'My custom browser', unlinked: 'at-finish', error: null, attempts: 0 },
+        chosen: { stickers: false, friends: true, saved: true },
+        friendsAdded: { aci: device.aci, count: 5 },
+        savedDone: { aci: device.aci, copied: 388 },
+      }),
+      kind: 'done',
+    });
+    workflow.telegramSessionLabel = {
+      deviceModel: 'Web browser',
+      appLine: 'MigratiOwO Signal migration, TDLib 1.8.70',
+    };
+    const app = document.createElement('migration-app') as MigrationApp;
+    app.workflow = workflow;
+    host.appendChild(app);
+    await app.updateComplete;
+    await tick();
+
+    const section = app.querySelector('section[aria-label="Double-check both apps"]') as HTMLElement;
+    const tg = section.querySelector('article[aria-label="Double-check Telegram"]') as HTMLElement;
+    const sig = section.querySelector('article[aria-label="Double-check Signal"]') as HTMLElement;
+    const tgRect = tg.getBoundingClientRect();
+    const sigRect = sig.getBoundingClientRect();
+
+    return {
+      sideBySide: tgRect.right <= sigRect.left + 1 && Math.abs(tgRect.top - sigRect.top) <= 1,
+      stacked: tgRect.bottom <= sigRect.top + 1,
+      overflow: document.documentElement.scrollWidth - window.innerWidth,
+      heading: section.querySelector('h2')?.textContent?.trim() ?? '',
+      tgText: tg.textContent ?? '',
+      sigText: sig.textContent ?? '',
+    };
+  },
 };
 
 declare global {

@@ -9,6 +9,8 @@ import type { MigrationRunStatus } from '../app/workflow';
 import type { SavedWait } from '../kinds/saved/copy';
 import type { PackEntry, PackState, StickerMigration } from '../kinds/stickers/migration';
 import { conversionDescription, formatDuration, MigrationView } from '../kinds/stickers/ui/view';
+import { DEFAULT_DEVICE_NAME } from '../signal/device-name';
+import type { TelegramSessionLabel } from '../telegram/client';
 import {
   assertNever,
   icons,
@@ -19,6 +21,7 @@ import {
   stepHeader,
   stickyFooter,
 } from './layout';
+import { logoutCheckSection } from './logout-check';
 
 export type MigrateFriends =
   { kind: 'looking' } | { kind: 'failed' } | { kind: 'ready'; toAdd: number; added: number | null };
@@ -101,6 +104,10 @@ export class MigrateStep extends MigrationView {
   @property({ attribute: false }) friends: MigrateFriends | null = null;
   /** The saved messages to copy and how many of them are in Signal, or loading/failed; null if not chosen. */
   @property({ attribute: false }) saved: MigrateSaved | null = null;
+  /** The Signal device name linked for this migration, shown in the "Done and logged out" double-check guide. */
+  @property({ attribute: false }) signalDeviceName = DEFAULT_DEVICE_NAME;
+  /** The exact Telegram session strings captured while signed in, if available. */
+  @property({ attribute: false }) telegramSession: TelegramSessionLabel | null = null;
   @state() private filter: Filter = 'all';
   /** Where the current pack's row is: in the list's view, or above or below it. */
   @state() private currentIs: 'in-view' | 'above' | 'below' = 'in-view';
@@ -543,11 +550,14 @@ export class MigrateStep extends MigrationView {
       barState = 'failed';
     }
 
+    const compact = this.run.finished;
     return {
       failed,
       template: html`<section
         aria-label="Sticker packs"
-        class="flex min-h-[280px] flex-none flex-col rounded-xl bg-white ring-1 ring-card-line ring-inset lg:min-h-0 lg:flex-1"
+        class="flex flex-none flex-col rounded-xl bg-white ring-1 ring-card-line ring-inset ${
+          compact ? '' : 'min-h-[280px] lg:min-h-0 lg:flex-1'
+        }"
       >
         <div class="flex flex-none flex-col gap-2 px-4 pt-3.5 pb-3">
           <div class="flex items-baseline justify-between gap-3">
@@ -585,10 +595,12 @@ export class MigrateStep extends MigrationView {
           ${
             shown.length === 0
               ? html`<p class="flex-1 bg-white px-4 py-6 text-sm text-muted">No packs here.</p>`
-              : html`<div class="relative flex min-h-[200px] flex-1 flex-col lg:min-h-0">
+              : html`<div class="relative flex flex-1 flex-col ${compact ? '' : 'min-h-[200px] lg:min-h-0'}">
                   <ul
                     aria-label="Packs"
-                    class="scrollbar-visible relative flex max-h-[60vh] flex-col overflow-y-auto overscroll-contain bg-white lg:max-h-none lg:min-h-0 lg:flex-1"
+                    class="scrollbar-visible relative flex flex-col overflow-y-auto overscroll-contain bg-white ${
+                      compact ? 'max-h-[220px]' : 'max-h-[60vh] lg:max-h-none lg:min-h-0 lg:flex-1'
+                    }"
                   >
                     ${shown.map((entry) => this.row(entry, entry === current))}
                   </ul>
@@ -634,10 +646,13 @@ export class MigrateStep extends MigrationView {
       case 'finished': {
         const title = 'Done and logged out';
         const description = 'Logged out of Telegram and Signal. Nothing is kept in your browser.';
-        if (view.migration) return this.renderWithPacks(view.migration, title, description);
+        const packs = view.migration ? this.packsBlock(view.migration) : null;
         return html`${stepHeader(this.position, title, description)}
-          <div class="flex flex-col gap-4">${this.friendsBlock()} ${this.savedBlock()}</div>
-          ${stickyFooter(this.actions(0))}`;
+          <div class="flex flex-col gap-4">
+            ${this.friendsBlock()} ${this.savedBlock()} ${packs?.template ?? nothing}
+            ${logoutCheckSection(this.signalDeviceName, this.telegramSession)}
+          </div>
+          ${stickyFooter(this.actions(packs?.failed ?? 0))}`;
       }
       case 'ending': {
         const title = 'Migration finished';

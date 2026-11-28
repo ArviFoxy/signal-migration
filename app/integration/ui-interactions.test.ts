@@ -351,6 +351,41 @@ describe('UI interactions in real Chrome', () => {
     expect(mobile.result.stacked).toBe(true);
     expect(mobile.result.overflow).toBeLessThanOrEqual(1);
   });
+
+  // Detects: Done and logged out missing the Telegram/Signal double-check guide, dropping custom Signal device names
+  // or live Telegram session labels, or breaking side-by-side desktop / stacked mobile layout.
+  it('renders the Telegram and Signal double-check cards on Done and logged out with live device names', async () => {
+    const desktop = await runHarness<{
+      sideBySide: boolean;
+      stacked: boolean;
+      overflow: number;
+      heading: string;
+      tgText: string;
+      sigText: string;
+    }>('doneStepDoubleCheckColumns', { width: 1024, height: 800, mobile: false });
+    expect(desktop.errors).toEqual([]);
+    expect(desktop.result.sideBySide).toBe(true);
+    expect(desktop.result.overflow).toBeLessThanOrEqual(1);
+    expect(desktop.result.heading).toBe('Double-check');
+    expect(desktop.result.tgText).toContain('Settings');
+    expect(desktop.result.tgText).toContain('Devices');
+    expect(desktop.result.tgText).toContain('Web browser');
+    expect(desktop.result.tgText).toContain('MigratiOwO Signal migration, TDLib 1.8.70');
+    expect(desktop.result.tgText).toContain('Terminate Session');
+    expect(desktop.result.sigText).toContain('Settings');
+    expect(desktop.result.sigText).toContain('Linked devices');
+    expect(desktop.result.sigText).toContain('My custom browser');
+    expect(desktop.result.sigText).toContain('Unlink');
+
+    const mobile = await runHarness<{
+      sideBySide: boolean;
+      stacked: boolean;
+      overflow: number;
+    }>('doneStepDoubleCheckColumns', { width: 390, height: 844, mobile: true });
+    expect(mobile.errors).toEqual([]);
+    expect(mobile.result.stacked).toBe(true);
+    expect(mobile.result.overflow).toBeLessThanOrEqual(1);
+  });
 });
 
 describe('fixture-wide UI invariants', () => {

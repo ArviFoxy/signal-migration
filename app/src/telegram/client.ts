@@ -32,6 +32,34 @@ const TdClient = tdweb.default;
 /** The Telegram app identity TDLib logs in with, served by our server from its configuration. */
 export type TelegramApp = { apiId: number; apiHash: string; testDc?: boolean };
 
+/** The session strings Telegram shows under Settings › Devices for this migration. */
+export type TelegramSessionLabel = { deviceModel: string; appLine: string };
+
+const TELEGRAM_DEVICE_MODEL = 'Web browser';
+const TELEGRAM_APPLICATION_VERSION = 'Signal migration';
+
+/** Fallback when Telegram's active session metadata was not read before logout. */
+export const DEFAULT_TELEGRAM_SESSION: TelegramSessionLabel = {
+  deviceModel: TELEGRAM_DEVICE_MODEL,
+  appLine: `${TELEGRAM_APPLICATION_VERSION}, TDLib`,
+};
+
+/** Reads the exact strings Telegram shows for the current session under Settings › Devices, or null if unavailable. */
+export async function readCurrentSessionLabel(invoke: Td.Invoke): Promise<TelegramSessionLabel | null> {
+  try {
+    const result = await invoke({ _: 'getActiveSessions' });
+    const current = result.sessions.find((session) => session.is_current);
+    if (!current) return null;
+    const deviceModel = current.device_model.trim() || TELEGRAM_DEVICE_MODEL;
+    const appLine =
+      [current.application_name.trim(), current.application_version.trim()].filter(Boolean).join(' ') ||
+      DEFAULT_TELEGRAM_SESSION.appLine;
+    return { deviceModel, appLine };
+  } catch {
+    return null;
+  }
+}
+
 export const newTelegramInstance = () => `telegram-${randomHex(8)}`;
 
 // tdweb keeps TDLib's database directory in IndexedDB through Emscripten's IDBFS (library_idbfs.js): one database
@@ -443,9 +471,9 @@ export class TelegramClient {
           api_id: app.apiId,
           api_hash: app.apiHash,
           system_language_code: navigator.language,
-          device_model: 'Web browser',
+          device_model: TELEGRAM_DEVICE_MODEL,
           system_version: '',
-          application_version: 'Signal migration',
+          application_version: TELEGRAM_APPLICATION_VERSION,
         }),
       )
       .catch(() => undefined);

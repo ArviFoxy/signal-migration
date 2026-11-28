@@ -3,8 +3,14 @@
 // each run, as TDLib does, so that a file number kept from an earlier run names another file.
 
 import { afterEach, expect, it, vi } from 'vitest';
+import type * as Td from 'tdlib-types';
 import { telegramSource } from '../src/kinds/stickers/telegram-packs';
-import { type LoginCopies, TelegramClient, TelegramRestartedError } from '../src/telegram/client';
+import {
+  type LoginCopies,
+  readCurrentSessionLabel,
+  TelegramClient,
+  TelegramRestartedError,
+} from '../src/telegram/client';
 
 type Query = { '@type': string; [field: string]: unknown };
 type Update = { '@type': string; [field: string]: unknown };
@@ -488,4 +494,36 @@ it('keeps a downloaded file until all concurrent readers finish before deleting 
   releaseReader2();
   await reader2;
   expect(run1.queries.filter((q) => q['@type'] === 'deleteFile')).toHaveLength(1);
+});
+
+// Detects: readCurrentSessionLabel misformatting or throwing when reading the current Telegram session for the
+// post-logout double-check card.
+it('reads the current Telegram session model and app line from getActiveSessions and returns null on failure', async () => {
+  const invoke = (async () => ({
+    _: 'sessions',
+    inactive_session_ttl_days: 180,
+    sessions: [
+      {
+        is_current: false,
+        device_model: 'Pixel 9 Pro',
+        application_name: 'Telegram Android',
+        application_version: '13.3.1',
+      },
+      {
+        is_current: true,
+        device_model: 'Web browser',
+        application_name: 'MigratiOwO',
+        application_version: 'Signal migration, TDLib 1.8.70',
+      },
+    ],
+  })) as unknown as Td.Invoke;
+  await expect(readCurrentSessionLabel(invoke)).resolves.toEqual({
+    deviceModel: 'Web browser',
+    appLine: 'MigratiOwO Signal migration, TDLib 1.8.70',
+  });
+
+  const failing = (async () => {
+    throw new Error('network error');
+  }) as unknown as Td.Invoke;
+  await expect(readCurrentSessionLabel(failing)).resolves.toBeNull();
 });

@@ -21,9 +21,11 @@ import type { SignalAccount } from '../signal/transport';
 import {
   deleteTelegramInstance,
   newTelegramInstance,
+  readCurrentSessionLabel,
   type TelegramApp,
   TelegramClient,
   telegramInstancesInBrowser,
+  type TelegramSessionLabel,
 } from '../telegram/client';
 import type { Record } from './machine/record';
 
@@ -38,6 +40,8 @@ export interface TelegramSession {
   readonly people: PeopleSource;
   /** The messages of the account's Saved Messages. */
   readonly saved: SavedSource;
+  /** The exact strings Telegram shows for this session under Settings › Devices, when available. */
+  currentSession?(): Promise<TelegramSessionLabel | null>;
   /** Saves the login in this browser now. */
   checkpoint(): Promise<void>;
   /** Ends the session on Telegram's side; resolves once Telegram has answered. */
@@ -159,6 +163,7 @@ export const realServices: AppServices = {
         source: telegramSource(client),
         people: peopleOf(client),
         saved: savedMessagesOf(client),
+        currentSession: () => readCurrentSessionLabel(client.invoke),
         checkpoint: () => client.checkpoint(),
         logOut: () => client.logOut(),
         terminate: () => client.terminate(),
