@@ -703,6 +703,96 @@ const uiTests = {
 
     return { reviewText, runningHeader, friendsText, savedText, connectionsText, stoppedHeader, stoppedButtons };
   },
+
+  async savedStepOrderPreviewAndBreakdown() {
+    const host = clearBody();
+    const messages: SavedMessage[] = [
+      { id: 1, date: Date.UTC(2020, 0, 15, 12) / 1000, kind: 'text', body: 'first note', styles: [] },
+      {
+        id: 2,
+        date: Date.UTC(2023, 5, 10, 12) / 1000,
+        kind: 'photo',
+        body: 'photo caption',
+        styles: [],
+        media: { file: { run: 1, fileId: 10, remoteId: 'r10' }, size: 2 * 1024 * 1024, contentType: 'image/jpeg' },
+      },
+      { id: 3, date: Date.UTC(2025, 8, 12, 12) / 1000, kind: 'text', body: 'latest note', styles: [] },
+      {
+        id: 4,
+        date: Date.UTC(2025, 8, 13, 12) / 1000,
+        kind: 'file',
+        body: '',
+        styles: [],
+        media: {
+          file: { run: 1, fileId: 11, remoteId: 'r11' },
+          size: 110 * 1024 * 1024,
+          contentType: 'application/zip',
+        },
+      },
+    ];
+    const { workflow } = makeWorkflow(
+      setup('saved', {
+        telegram: signedIn,
+        signal: linked,
+        chosen: { stickers: false, friends: false, saved: true },
+        saved: { kind: 'read', instance: 'ui-1', attempt: 1, messages },
+        savedFrom: null,
+      }),
+    );
+    const app = document.createElement('migration-app') as MigrationApp;
+    app.workflow = workflow;
+    host.appendChild(app);
+    await app.updateComplete;
+    await tick();
+
+    const el = app.querySelector('saved-step') as SavedStep;
+    const preview = el.querySelector('section[aria-label="How messages appear in Note to Self"]') as HTMLElement;
+    const breakdown = el.querySelector('section[aria-label="What is copied"]') as HTMLElement;
+    const previewRect = preview.getBoundingClientRect();
+    const breakdownRect = breakdown.getBoundingClientRect();
+    const fullText = el.textContent ?? '';
+    const previewText = preview.textContent ?? '';
+    const breakdownText = breakdown.textContent ?? '';
+
+    // Move cutoff forward to 2023-06-10 and verify the preview's oldest date updates dynamically.
+    workflow.state = setup('saved', {
+      telegram: signedIn,
+      signal: linked,
+      chosen: { stickers: false, friends: false, saved: true },
+      saved: { kind: 'read', instance: 'ui-1', attempt: 1, messages },
+      savedFrom: Date.UTC(2023, 5, 10, 0) / 1000,
+    });
+    workflow.dispatchEvent(new Event('change'));
+    await app.updateComplete;
+    await tick();
+    const narrowedPreviewText = preview.textContent ?? '';
+    const narrowedBreakdownText = breakdown.textContent ?? '';
+
+    // Select None (after last message) and verify empty preview state.
+    workflow.state = setup('saved', {
+      telegram: signedIn,
+      signal: linked,
+      chosen: { stickers: false, friends: false, saved: true },
+      saved: { kind: 'read', instance: 'ui-1', attempt: 1, messages },
+      savedFrom: Date.UTC(2026, 0, 1, 0) / 1000,
+    });
+    workflow.dispatchEvent(new Event('change'));
+    await app.updateComplete;
+    await tick();
+    const nonePreviewText = preview.textContent ?? '';
+
+    return {
+      sideBySide: previewRect.right <= breakdownRect.left + 1 && Math.abs(previewRect.top - breakdownRect.top) <= 1,
+      stacked: previewRect.bottom <= breakdownRect.top + 1,
+      overflow: document.documentElement.scrollWidth - window.innerWidth,
+      fullText,
+      previewText,
+      breakdownText,
+      narrowedPreviewText,
+      narrowedBreakdownText,
+      nonePreviewText,
+    };
+  },
 };
 
 declare global {

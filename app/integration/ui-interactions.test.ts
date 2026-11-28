@@ -304,6 +304,53 @@ describe('UI interactions in real Chrome', () => {
     expect(result.stoppedHeader).not.toMatch(/Closing this tab pauses/i);
     expect(result.stoppedButtons).toContain('Try again');
   });
+
+  // Detects: Saved Messages step regressing to the old footnote text, breaking side-by-side preview/breakdown layout,
+  // failing to stack cleanly on mobile, or not updating preview dates when the cutoff moves.
+  it('renders the Note to Self preview beside the breakdown on desktop, stacks on mobile, and updates with the cutoff', async () => {
+    const desktop = await runHarness<{
+      sideBySide: boolean;
+      stacked: boolean;
+      overflow: number;
+      fullText: string;
+      previewText: string;
+      breakdownText: string;
+      narrowedPreviewText: string;
+      narrowedBreakdownText: string;
+      nonePreviewText: string;
+    }>('savedStepOrderPreviewAndBreakdown', { width: 1024, height: 800, mobile: false });
+    expect(desktop.errors).toEqual([]);
+    expect(desktop.result.sideBySide).toBe(true);
+    expect(desktop.result.overflow).toBeLessThanOrEqual(1);
+    expect(desktop.result.previewText).toContain('Note to Self in Signal');
+    expect(desktop.result.previewText).toContain('Previously migrated');
+    expect(desktop.result.previewText).toContain('not duplicated');
+    expect(desktop.result.previewText).toContain('Messages added below');
+    expect(desktop.result.previewText).toContain('original date kept');
+    expect(desktop.result.previewText).toContain('Jan 15, 2020');
+    expect(desktop.result.previewText).not.toContain('Already in Signal');
+    expect(desktop.result.previewText).not.toContain('Ordered by arrival');
+    expect(desktop.result.fullText).not.toContain('Copied messages keep their original dates');
+    expect(desktop.result.breakdownText).toContain('Messages to copy');
+    expect(desktop.result.breakdownText).toContain('Text only');
+    expect(desktop.result.breakdownText).toContain('With media');
+    expect(desktop.result.breakdownText).toContain('Media size');
+    expect(desktop.result.breakdownText).toContain('2.0 MB');
+    expect(desktop.result.breakdownText).toContain('Too large for Signal');
+    expect(desktop.result.narrowedPreviewText).toContain('Jun 10, 2023');
+    expect(desktop.result.narrowedPreviewText).not.toContain('Jan 15, 2020');
+    expect(desktop.result.narrowedBreakdownText).toContain('Messages to copy');
+    expect(desktop.result.nonePreviewText).toContain('No messages selected');
+
+    const mobile = await runHarness<{
+      sideBySide: boolean;
+      stacked: boolean;
+      overflow: number;
+    }>('savedStepOrderPreviewAndBreakdown', { width: 390, height: 844, mobile: true });
+    expect(mobile.errors).toEqual([]);
+    expect(mobile.result.stacked).toBe(true);
+    expect(mobile.result.overflow).toBeLessThanOrEqual(1);
+  });
 });
 
 describe('fixture-wide UI invariants', () => {
