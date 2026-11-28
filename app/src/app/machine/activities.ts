@@ -8,7 +8,7 @@ import { addContacts, findFriends } from '../../kinds/friends/search';
 import { copyToNoteToSelf } from '../../kinds/saved/copy';
 import { StickerMigration } from '../../kinds/stickers/migration';
 import { LinkingCancelledError } from '../../signal/link';
-import type { TelegramFileRef } from '../../telegram/client';
+import type { TelegramFileRef, TelegramSessionLabel } from '../../telegram/client';
 import type { AppServices, LinkedDevice, StoredDevice, TelegramSession } from '../services';
 import type { AppEvent } from './events';
 import { readRecord } from './record';
@@ -30,6 +30,8 @@ export type WorkContext = {
   cancel: AbortSignal;
   /** The device name the user entered, read when the phone has scanned the code. */
   deviceName: () => string;
+  /** Records the exact session label Telegram shows under Settings › Devices, once read while signed in. */
+  onTelegramSessionLabel?: (label: TelegramSessionLabel) => void;
   /** Waits until all record writes queued so far have committed to IndexedDB (never rejects). */
   checkpoint: () => Promise<void>;
 };
@@ -118,10 +120,23 @@ export async function runWork(work: Work, context: WorkContext): Promise<void> {
         return;
       }
       if (cancel.aborted) return;
-      const session = services.telegram.start(
+      let sessionLabelRead = false;
+      let session: TelegramSession | null = null;
+      session = services.telegram.start(
         app,
         work.instance,
-        (auth) => emit({ type: 'telegram/auth', auth }),
+        (auth) => {
+          emit({ type: 'telegram/auth', auth });
+          if (auth._ === 'authorizationStateReady' && !sessionLabelRead) {
+            sessionLabelRead = true;
+            queueMicrotask(() => {
+              if (cancel.aborted || !session?.currentSession) return;
+              void session.currentSession().then((label) => {
+                if (label && !cancel.aborted) context.onTelegramSessionLabel?.(label);
+              });
+            });
+          }
+        },
         (error, restarted) => emit({ type: 'telegram/fatal', error, restarted }),
       );
       resources.telegram.set(work.instance, session);

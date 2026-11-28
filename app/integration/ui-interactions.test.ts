@@ -304,6 +304,113 @@ describe('UI interactions in real Chrome', () => {
     expect(result.stoppedHeader).not.toMatch(/Closing this tab pauses/i);
     expect(result.stoppedButtons).toContain('Try again');
   });
+
+  // Detects: Saved Messages step regressing to the old footnote text, breaking side-by-side preview/breakdown layout,
+  // failing to stack cleanly on mobile, or not updating preview dates when the cutoff moves.
+  it('renders the Note to Self preview beside the breakdown on desktop, stacks on mobile, and updates with the cutoff', async () => {
+    const desktop = await runHarness<{
+      sideBySide: boolean;
+      stacked: boolean;
+      overflow: number;
+      fullText: string;
+      previewText: string;
+      breakdownText: string;
+      narrowedPreviewText: string;
+      narrowedBreakdownText: string;
+      nonePreviewText: string;
+    }>('savedStepOrderPreviewAndBreakdown', { width: 1024, height: 800, mobile: false });
+    expect(desktop.errors).toEqual([]);
+    expect(desktop.result.sideBySide).toBe(true);
+    expect(desktop.result.overflow).toBeLessThanOrEqual(1);
+    expect(desktop.result.previewText).toContain('Note to Self in Signal');
+    expect(desktop.result.previewText).toContain('Previously migrated');
+    expect(desktop.result.previewText).toContain('not duplicated');
+    expect(desktop.result.previewText).toContain('Messages added below');
+    expect(desktop.result.previewText).toContain('original date kept');
+    expect(desktop.result.previewText).toContain('Jan 15, 2020');
+    expect(desktop.result.previewText).not.toContain('Already in Signal');
+    expect(desktop.result.previewText).not.toContain('Ordered by arrival');
+    expect(desktop.result.fullText).not.toContain('Copied messages keep their original dates');
+    expect(desktop.result.breakdownText).toContain('Messages to copy');
+    expect(desktop.result.breakdownText).toContain('Text only');
+    expect(desktop.result.breakdownText).toContain('With media');
+    expect(desktop.result.breakdownText).toContain('Media size');
+    expect(desktop.result.breakdownText).toContain('2.0 MB');
+    expect(desktop.result.breakdownText).toContain('Too large for Signal');
+    expect(desktop.result.narrowedPreviewText).toContain('Jun 10, 2023');
+    expect(desktop.result.narrowedPreviewText).not.toContain('Jan 15, 2020');
+    expect(desktop.result.narrowedBreakdownText).toContain('Messages to copy');
+    expect(desktop.result.nonePreviewText).toContain('No messages selected');
+
+    const mobile = await runHarness<{
+      sideBySide: boolean;
+      stacked: boolean;
+      overflow: number;
+    }>('savedStepOrderPreviewAndBreakdown', { width: 390, height: 844, mobile: true });
+    expect(mobile.errors).toEqual([]);
+    expect(mobile.result.stacked).toBe(true);
+    expect(mobile.result.overflow).toBeLessThanOrEqual(1);
+  });
+
+  // Detects: Done and logged out missing the Telegram/Signal double-check guide, dropping custom Signal device names
+  // or live Telegram session labels, or breaking side-by-side desktop / stacked mobile layout.
+  it('renders the Telegram and Signal double-check cards on Done and logged out with live device names', async () => {
+    const desktop = await runHarness<{
+      sideBySide: boolean;
+      stacked: boolean;
+      overflow: number;
+      heading: string;
+      tgText: string;
+      sigText: string;
+    }>('doneStepDoubleCheckColumns', { width: 1024, height: 800, mobile: false });
+    expect(desktop.errors).toEqual([]);
+    expect(desktop.result.sideBySide).toBe(true);
+    expect(desktop.result.overflow).toBeLessThanOrEqual(1);
+    expect(desktop.result.heading).toBe('Double-check');
+    expect(desktop.result.tgText).toContain('Settings');
+    expect(desktop.result.tgText).toContain('Devices');
+    expect(desktop.result.tgText).toContain('Web browser');
+    expect(desktop.result.tgText).toContain('MigratiOwO Signal migration, TDLib 1.8.70');
+    expect(desktop.result.tgText).toContain('Terminate Session');
+    expect(desktop.result.sigText).toContain('Settings');
+    expect(desktop.result.sigText).toContain('Linked devices');
+    expect(desktop.result.sigText).toContain('My custom browser');
+    expect(desktop.result.sigText).toContain('Unlink');
+
+    const mobile = await runHarness<{
+      sideBySide: boolean;
+      stacked: boolean;
+      overflow: number;
+    }>('doneStepDoubleCheckColumns', { width: 390, height: 844, mobile: true });
+    expect(mobile.errors).toEqual([]);
+    expect(mobile.result.stacked).toBe(true);
+    expect(mobile.result.overflow).toBeLessThanOrEqual(1);
+  });
+
+  // Detects: Saved Messages and Sticker packs lacking independent ETAs, showing premature ETAs before warm-up, or
+  // Saved Messages rate-limit waits leaking into Sticker packs' ETA.
+  it('computes and displays independent ETAs for Saved Messages and Sticker packs on <migrate-step>', async () => {
+    const { result, errors } = await runHarness<{
+      initialSaved: string;
+      initialPacks: string;
+      savedWarmedUp: string;
+      packsStillWarming: string;
+      packsWarmedUp: string;
+      savedThrottled: string;
+      packsWhileSavedThrottled: string;
+    }>('migrateStepIndependentEtas');
+    expect(errors).toEqual([]);
+    expect(result.initialSaved).toContain('Copying to Note to Self…');
+    expect(result.initialSaved).not.toMatch(/left/i);
+    expect(result.initialPacks).toContain('Working on Pack 1');
+    expect(result.initialPacks).not.toMatch(/left/i);
+    expect(result.savedWarmedUp).toContain('Copying to Note to Self · About 5 min left');
+    expect(result.packsStillWarming).not.toMatch(/left/i);
+    expect(result.packsWarmedUp).toMatch(/Working on Pack 3 · About \d+ min left/);
+    expect(result.savedThrottled).toContain("Waiting for Signal's rate limit");
+    expect(result.savedThrottled).toContain('About 7 min left');
+    expect(result.packsWhileSavedThrottled).toMatch(/Working on Pack 3 · About \d+ min left/);
+  });
 });
 
 describe('fixture-wide UI invariants', () => {

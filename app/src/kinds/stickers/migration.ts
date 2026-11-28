@@ -197,6 +197,59 @@ export function estimatedUploadWaitMs(uploads: number): number {
   return Math.max(0, uploads - UPLOAD_BURST) * UPLOAD_INTERVAL_MS;
 }
 
+/** Relative work weight of a pack already uploaded by someone else (compare + install) vs. a full upload. */
+const INDEX_PACK_WEIGHT_FACTOR = 0.25;
+
+function packProgressFraction(entry: PackEntry): number {
+  const frac =
+    entry.progress && entry.progress.total > 0
+      ? Math.min(1, Math.max(0, entry.progress.done / entry.progress.total))
+      : 0;
+  switch (entry.state) {
+    case 'in-signal':
+      return 1;
+    case 'checking':
+      return 0.02;
+    case 'downloading':
+      return 0.05 + 0.25 * frac;
+    case 'comparing':
+      return 0.3 + 0.6 * frac;
+    case 'converting':
+      return 0.3 + 0.35 * frac;
+    case 'uploading':
+      return 0.65 + 0.3 * frac;
+    case 'installing':
+      return 0.96;
+    case 'available':
+    case 'to-upload':
+    case 'failed':
+      return 0;
+  }
+}
+
+/**
+ * Weighted completed and remaining work for selected sticker packs in `migration`, for ETA estimation.
+ * Packs already in Signal before the run and failed packs add zero remaining work and never inflate throughput.
+ */
+export function stickerWorkProgress(
+  migration: Pick<StickerMigration, 'selected' | 'wasOnSignal' | 'wasAlreadyInSignal'>,
+): { completedWork: number; remainingWork: number } {
+  let completedWork = 0;
+  let remainingWork = 0;
+  for (const entry of migration.selected) {
+    if (migration.wasAlreadyInSignal(entry) || entry.state === 'failed') continue;
+    const stickers = Math.max(1, entry.pack.stickers.length);
+    const weight =
+      entry.state === 'available' || migration.wasOnSignal(entry)
+        ? Math.max(1, stickers * INDEX_PACK_WEIGHT_FACTOR)
+        : stickers;
+    const done = weight * packProgressFraction(entry);
+    completedWork += done;
+    remainingWork += weight - done;
+  }
+  return { completedWork, remainingWork };
+}
+
 class IndexUnavailableError extends Error {
   constructor() {
     super('the sticker pack index kept limiting requests from this address; try again later');

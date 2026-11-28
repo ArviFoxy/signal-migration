@@ -9,24 +9,97 @@ import path from 'node:path';
 
 const pause = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds));
 
+const STARTUP_TIMEOUT_MS = 30_000;
+const STDERR_LIMIT = 8192;
+
 /**
  * Starts Chrome with a new profile. `send` sends one DevTools command and resolves to its answer; `onEvent` is
  * called with every event Chrome reports. `close` stops Chrome and removes the profile.
  */
 export async function launchChrome() {
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'chrome-'));
+  const binary = process.env.CHROME ?? 'google-chrome-stable';
   const chrome = spawn(
-    process.env.CHROME ?? 'google-chrome-stable',
-    ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--no-first-run', 'about:blank'],
-    { stdio: 'ignore' },
+    binary,
+    [
+      '--headless=new',
+      '--remote-debugging-port=0',
+      `--user-data-dir=${profile}`,
+      '--no-first-run',
+      '--no-default-browser-check',
+      '--disable-gpu',
+      '--disable-dev-shm-usage',
+      'about:blank',
+    ],
+    { stdio: ['ignore', 'ignore', 'pipe'] },
   );
-  const portFile = path.join(profile, 'DevToolsActivePort');
-  for (let i = 0; i < 200 && !fs.existsSync(portFile); i++) await pause(50);
-  const port = fs.readFileSync(portFile, 'utf8').split('\n')[0];
-  const socket = new WebSocket(
-    (await (await fetch(`http://127.0.0.1:${port}/json/version`)).json()).webSocketDebuggerUrl,
-  );
-  await new Promise((resolve) => (socket.onopen = resolve));
+  let stderr = '';
+  chrome.stderr?.setEncoding('utf8');
+  chrome.stderr?.on('data', (chunk) => {
+    stderr = (stderr + chunk).slice(-STDERR_LIMIT);
+  });
+  let spawnError = null;
+  chrome.once('error', (error) => {
+    spawnError = error;
+  });
+
+  const cleanupFailed = async () => {
+    if (chrome.exitCode === null && chrome.signalCode === null) {
+      chrome.kill('SIGKILL');
+      await new Promise((resolve) => chrome.once('exit', resolve));
+    }
+    await fs.promises.rm(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  };
+
+  let socket;
+  try {
+    const portFile = path.join(profile, 'DevToolsActivePort');
+    const deadline = Date.now() + STARTUP_TIMEOUT_MS;
+    let port = '';
+    while (!port && Date.now() < deadline) {
+      if (spawnError) throw spawnError;
+      if (chrome.exitCode !== null || chrome.signalCode !== null) {
+        throw new Error(
+          `${binary} exited before opening DevTools (code ${chrome.exitCode}, signal ${chrome.signalCode})${stderr ? `:\n${stderr.trim()}` : ''}`,
+        );
+      }
+      if (fs.existsSync(portFile)) {
+        const line = fs.readFileSync(portFile, 'utf8').split('\n')[0]?.trim() ?? '';
+        if (/^\d+$/.test(line)) port = line;
+      }
+      if (!port) await pause(50);
+    }
+    if (!port) {
+      throw new Error(
+        `${binary} did not write DevToolsActivePort within ${STARTUP_TIMEOUT_MS / 1000}s${stderr ? `:\n${stderr.trim()}` : ''}`,
+      );
+    }
+
+    let wsUrl = '';
+    while (!wsUrl && Date.now() < deadline) {
+      try {
+        const response = await fetch(`http://127.0.0.1:${port}/json/version`);
+        if (response.ok) wsUrl = (await response.json()).webSocketDebuggerUrl ?? '';
+      } catch {
+        // Chrome may still be binding its HTTP debugging endpoint right after writing DevToolsActivePort.
+      }
+      if (!wsUrl) await pause(50);
+    }
+    if (!wsUrl) {
+      throw new Error(
+        `${binary} did not answer on DevTools port ${port} within ${STARTUP_TIMEOUT_MS / 1000}s${stderr ? `:\n${stderr.trim()}` : ''}`,
+      );
+    }
+
+    socket = new WebSocket(wsUrl);
+    await new Promise((resolve, reject) => {
+      socket.onopen = resolve;
+      socket.onerror = (event) => reject(new Error(`DevTools WebSocket failed: ${event.message ?? 'unknown error'}`));
+    });
+  } catch (error) {
+    await cleanupFailed();
+    throw error;
+  }
   let lastId = 0;
   const pending = new Map();
   const listeners = new Set();

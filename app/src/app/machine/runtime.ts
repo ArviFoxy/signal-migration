@@ -8,6 +8,7 @@
 
 import type { StickerMigration } from '../../kinds/stickers/migration';
 import { DEFAULT_DEVICE_NAME } from '../../signal/device-name';
+import type { TelegramSessionLabel } from '../../telegram/client';
 import type { AppServices } from '../services';
 import { runWork, type Resources } from './activities';
 import { type AppState, appTransition, appWork, recordOf } from './app';
@@ -29,6 +30,8 @@ export class Runtime extends EventTarget {
   #recordText: string | null = null;
   #writing: Promise<void> = Promise.resolve();
   #migration: StickerMigration | null = null;
+  /** The exact Telegram session strings captured while signed in, kept into "Done and logged out". */
+  telegramSessionLabel: TelegramSessionLabel | null = null;
 
   constructor(
     readonly services: AppServices,
@@ -61,6 +64,7 @@ export class Runtime extends EventTarget {
       this.#handling = false;
     }
     if (!changed) return;
+    if (this.state.kind === 'setup' && this.state.telegram.kind === 'off') this.telegramSessionLabel = null;
     this.#syncWork();
     this.#saveRecord();
     this.#followMigration();
@@ -88,6 +92,15 @@ export class Runtime extends EventTarget {
         emit,
         cancel: controller.signal,
         deviceName: () => ('signal' in this.state ? this.state.signal.deviceName : DEFAULT_DEVICE_NAME),
+        onTelegramSessionLabel: (label) => {
+          if (
+            this.telegramSessionLabel?.deviceModel === label.deviceModel &&
+            this.telegramSessionLabel?.appLine === label.appLine
+          )
+            return;
+          this.telegramSessionLabel = label;
+          this.dispatchEvent(new Event('change'));
+        },
         checkpoint: () => this.written(),
       }).catch(() => undefined);
     }

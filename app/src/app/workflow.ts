@@ -9,6 +9,7 @@ import {
   messagesToCopy,
   notYetSent,
   type SavedWait,
+  savedWorkProgress,
 } from '../kinds/saved/copy';
 import type { PackEntry, StickerMigration } from '../kinds/stickers/migration';
 import { DEFAULT_DEVICE_NAME } from '../signal/device-name';
@@ -252,6 +253,20 @@ export class Workflow extends Runtime {
         mediaBytes: 0,
         leftOut: { tooLarge: 0, other: 0 },
       };
+    }
+    return null;
+  }
+
+  /** Weighted completed and remaining Saved Messages work for ETA estimation; null until read. */
+  get savedWork(): { completedWork: number; remainingWork: number } | null {
+    const state = this.state;
+    if (!isSession(state)) return null;
+    if (state.saved.kind === 'read') {
+      return savedWorkProgress(messagesToCopy(state.saved.messages, state.savedFrom), state.savedSentUpTo);
+    }
+    const done = savedDoneFor(state);
+    if (done !== null && (state.kind === 'migrating' || state.kind === 'ending' || state.kind === 'done')) {
+      return { completedWork: done.copied, remainingWork: 0 };
     }
     return null;
   }

@@ -23,8 +23,11 @@ import {
   buildTimeline,
   dayOffsetForFrom,
   formatDay,
+  formatMonthDay,
   fromForDayOffset,
+  type LocalDay,
   localDayAt,
+  localDayOf,
   presetsFor,
   type Timeline,
   UNIT_LABEL,
@@ -425,6 +428,141 @@ export class SavedStep extends LightElement {
     </section>`;
   }
 
+  private renderOrderPreview(timeline: Timeline, selectedCopyable: readonly SavedMessage[], hasMedia: boolean) {
+    const oldest = selectedCopyable[0] ?? null;
+    const newest = selectedCopyable.length > 1 ? selectedCopyable[selectedCopyable.length - 1] : null;
+    const middle =
+      selectedCopyable.length >= 3
+        ? (selectedCopyable.slice(1, -1).find((item) => item.media !== undefined) ??
+          selectedCopyable[Math.floor(selectedCopyable.length / 2)])
+        : null;
+
+    const sameDay = (a: LocalDay, b: LocalDay) => a.year === b.year && a.month === b.month && a.day === b.day;
+    const oldestDay = oldest ? localDayOf(oldest.date) : null;
+    const midDay = middle ? localDayOf(middle.date) : null;
+    const newestDay = newest ? localDayOf(newest.date) : null;
+
+    // Pick a compact date for the illustrative "Previously migrated" bubble that stays inside the user's timeline
+    // without colliding with any of the dates shown on the newly added bubbles below.
+    let priorLabel: string | null = null;
+    if (timeline.spanDays > 1) {
+      const candidates = [
+        localDayAt(timeline, Math.max(0, timeline.spanDays - 1)),
+        localDayAt(timeline, Math.max(0, timeline.spanDays - 4)),
+        localDayAt(timeline, Math.max(0, Math.floor(timeline.spanDays * 0.75))),
+      ];
+      const used = [oldestDay, midDay, newestDay].filter((d): d is LocalDay => d !== null);
+      const distinct = candidates.find((day) => !used.some((other) => sameDay(day, other)));
+      if (distinct) priorLabel = formatMonthDay(distinct);
+    }
+
+    const noteIcon = html`<svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+      <rect x="3" y="2.2" width="10" height="11.6" rx="1.8" stroke="currentColor" stroke-width="1.5"></rect>
+      <path d="M5.5 6h5M5.5 8.8h5M5.5 11.4h3" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"></path>
+    </svg>`;
+    const photoIcon = html`<svg width="11" height="11" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+      <rect x="2" y="3" width="12" height="10" rx="1.8" stroke="currentColor" stroke-width="1.5"></rect>
+      <circle cx="6" cy="6.6" r="1.2" fill="currentColor"></circle>
+      <path
+        d="M2.6 11.5l3.2-3 2.5 2.2 2-1.8 3.1 2.6"
+        stroke="currentColor"
+        stroke-width="1.3"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+      ></path>
+    </svg>`;
+
+    return html`<section
+      aria-label="How messages appear in Note to Self"
+      class="flex flex-col gap-2 rounded-2xl bg-panel p-3.5 ring-1 ring-line ring-inset sm:px-4"
+    >
+      <div class="flex min-h-[22px] items-center gap-2 border-b border-line pb-2.5">
+        <span
+          class="flex size-[22px] flex-none items-center justify-center rounded-full bg-accent-chip text-accent-chip-text"
+          aria-hidden="true"
+        >
+          ${noteIcon}
+        </span>
+        <span class="text-[13px] font-semibold text-ink">Note to Self in Signal</span>
+      </div>
+
+      <div class="flex flex-col gap-1.5 pt-0.5">
+        <div class="flex items-center justify-end gap-1.5">
+          <span
+            class="inline-flex items-center gap-1.5 rounded-[10px] rounded-br-[3px] bg-line px-2.5 py-1 text-[11px] leading-tight text-[#464954]"
+          >
+            <span>Existing note</span>
+            <span class="text-[10px] text-muted tabular-nums">Today</span>
+          </span>
+        </div>
+        <div class="flex flex-wrap items-center justify-end gap-x-1.5 gap-y-1">
+          <span class="text-[10px] whitespace-nowrap text-ended">not duplicated</span>
+          <span
+            class="inline-flex items-center gap-1.5 rounded-[10px] rounded-br-[3px] bg-line px-2.5 py-1 text-[11px] leading-tight text-[#464954]"
+          >
+            <span>Previously migrated</span>
+            ${priorLabel ? html`<span class="text-[10px] text-muted tabular-nums">${priorLabel}</span>` : nothing}
+          </span>
+        </div>
+      </div>
+
+      <div class="my-0.5 flex items-center gap-1.5">
+        <span aria-hidden="true" class="flex-1 border-t border-dashed border-line-strong"></span>
+        <span
+          class="rounded-full border border-[#E0E0F8] bg-accent-soft px-2.5 py-0.5 text-[10.5px] font-semibold whitespace-nowrap text-accent-chip-text"
+        >
+          ↓ Messages added below
+        </span>
+        <span aria-hidden="true" class="flex-1 border-t border-dashed border-line-strong"></span>
+      </div>
+
+      ${
+        selectedCopyable.length === 0
+          ? html`<div class="flex justify-end py-2">
+              <span class="rounded-[10px] border border-dashed border-line-strong px-3 py-1.5 text-[11px] text-muted">
+                No messages selected
+              </span>
+            </div>`
+          : html`<div class="flex flex-col gap-1.5">
+              <div class="flex flex-wrap items-center justify-end gap-x-1.5 gap-y-1">
+                <span class="text-[10px] whitespace-nowrap text-ended">original date kept</span>
+                <span
+                  class="inline-flex items-center gap-1.5 rounded-[10px] rounded-br-[3px] bg-accent px-2.5 py-1 text-[11px] leading-tight text-white"
+                >
+                  <span>${selectedCopyable.length === 1 ? 'Selected message' : 'Oldest selected'}</span>
+                  <span class="text-[10px] opacity-80 tabular-nums">${formatDay(oldestDay!)}</span>
+                </span>
+              </div>
+              ${
+                midDay
+                  ? html`<div class="flex items-center justify-end gap-1.5">
+                      <span
+                        class="inline-flex items-center gap-1.5 rounded-[10px] rounded-br-[3px] bg-accent px-2.5 py-1 text-[11px] leading-tight text-white"
+                      >
+                        ${hasMedia ? photoIcon : nothing}
+                        <span>${hasMedia ? 'Media & notes' : 'More messages'}</span>
+                        <span class="text-[10px] opacity-80 tabular-nums">${formatDay(midDay)}</span>
+                      </span>
+                    </div>`
+                  : nothing
+              }
+              ${
+                newestDay
+                  ? html`<div class="flex items-center justify-end gap-1.5">
+                      <span
+                        class="inline-flex items-center gap-1.5 rounded-[10px] rounded-br-[3px] bg-accent px-2.5 py-1 text-[11px] leading-tight text-white"
+                      >
+                        <span>Newest added</span>
+                        <span class="text-[10px] opacity-80 tabular-nums">${formatDay(newestDay)}</span>
+                      </span>
+                    </div>`
+                  : nothing
+              }
+            </div>`
+      }
+    </section>`;
+  }
+
   render() {
     const saved = this.saved;
     if (saved.kind === 'none') return this.reading(0);
@@ -453,62 +591,76 @@ export class SavedStep extends LightElement {
     const timeline = this.timelineOf(all);
     const dayOffset = this.draftDay ?? dayOffsetForFrom(timeline, this.from);
     const effectiveFrom = this.draftDay === null ? this.from : fromForDayOffset(timeline, this.draftDay);
+    const selectedCopyable = messagesToCopy(all, effectiveFrom);
     const useCommitted = this.draftDay === null && this.copy !== null;
-    const toCopy = useCommitted ? this.copy!.toCopy : messagesToCopy(all, effectiveFrom).length;
+    const toCopy = useCommitted ? this.copy!.toCopy : selectedCopyable.length;
     const leftOut = useCommitted ? this.copy!.leftOut : leftOutFrom(all, effectiveFrom);
     const media = useCommitted
       ? { withMedia: this.copy!.withMedia, mediaBytes: this.copy!.mediaBytes }
       : mediaSummaryFrom(all, effectiveFrom);
+    const textOnly = Math.max(0, toCopy - media.withMedia);
     const selectedTotal = toCopy + leftOut.tooLarge + leftOut.other;
 
     const leftOutRows: [number, string][] = [
-      [leftOut.tooLarge, 'with a file too large for Signal: not copied'],
-      [leftOut.other, 'of other kinds: not copied'],
+      [leftOut.tooLarge, 'Too large for Signal'],
+      [leftOut.other, 'Other kinds'],
     ];
 
     return html`${stepHeader(this.position, TITLE, DESCRIPTION)}
       ${this.renderTimeline(timeline, dayOffset, selectedTotal)}
-      <ul
-        aria-label="What is copied"
-        class="flex shrink-0 flex-col overflow-hidden rounded-xl ring-1 ring-card-line ring-inset"
-      >
-        <li class="flex items-center justify-between gap-3 border-b border-[#F0F0EC] px-4 py-2.5 last:border-b-0">
-          <span class="flex items-center gap-2 text-sm">
-            <span aria-hidden="true" class="size-2 flex-none rounded-[2px] bg-accent"></span>
-            <span class="flex flex-col sm:flex-row sm:flex-wrap sm:items-baseline sm:gap-x-1.5">
-              <span class="font-medium">Messages to copy</span>
-              ${
-                media.withMedia > 0
-                  ? html`<span aria-hidden="true" class="hidden text-muted sm:inline">·</span
-                      ><span class="text-xs text-muted tabular-nums sm:text-sm"
-                        >${media.withMedia.toLocaleString('en')} with
-                        media${media.mediaBytes > 0 ? ` (${formatBytes(media.mediaBytes)})` : ''}</span
-                      >`
-                  : nothing
-              }
+      <div class="grid grid-cols-1 items-stretch gap-3.5 sm:grid-cols-[1.24fr_0.96fr]">
+        ${this.renderOrderPreview(timeline, selectedCopyable, media.withMedia > 0)}
+        <section
+          aria-label="What is copied"
+          class="flex flex-col rounded-2xl bg-white p-3.5 ring-1 ring-card-line ring-inset sm:px-4"
+        >
+          <div class="flex min-h-[22px] items-center justify-between gap-2 border-b border-line pb-2.5">
+            <span class="flex items-center gap-2 text-[13px] font-semibold text-ink">
+              <span aria-hidden="true" class="size-2 flex-none rounded-[2px] bg-accent"></span>
+              <span>Messages to copy</span>
             </span>
-          </span>
-          <span class="flex-none text-sm font-medium tabular-nums">${toCopy.toLocaleString('en')}</span>
-        </li>
-        ${leftOutRows
-          .filter(([count]) => count > 0)
-          .map(
-            ([count, why]) =>
-              html`<li
-                class="flex items-center justify-between gap-3 border-b border-[#F0F0EC] px-4 py-2.5 last:border-b-0"
-              >
-                <span class="flex items-center gap-2 text-sm text-muted">
-                  <span aria-hidden="true" class="size-2 flex-none rounded-[2px] bg-line-strong"></span>
-                  Messages ${why}
-                </span>
-                <span class="flex-none text-sm text-muted tabular-nums">${count.toLocaleString('en')}</span>
-              </li>`,
-          )}
-      </ul>
-      <p class="text-sm text-muted">
-        Copied messages keep their original dates, but appear after anything already in Note to Self. Previously
-        migrated messages will not be duplicated.
-      </p>
+            <span class="text-sm font-bold text-ink tabular-nums">${toCopy.toLocaleString('en')}</span>
+          </div>
+          <ul class="flex flex-col">
+            <li
+              class="flex items-baseline justify-between gap-3 border-b border-[#F0F0EC] py-2.5 text-[13px] last:border-b-0 last:pb-0.5"
+            >
+              <span class="text-muted">Text only</span>
+              <span class="font-semibold text-ink tabular-nums">${textOnly.toLocaleString('en')}</span>
+            </li>
+            <li
+              class="flex items-baseline justify-between gap-3 border-b border-[#F0F0EC] py-2.5 text-[13px] last:border-b-0 last:pb-0.5"
+            >
+              <span class="text-muted">With media</span>
+              <span class="font-semibold text-ink tabular-nums">${media.withMedia.toLocaleString('en')}</span>
+            </li>
+            ${
+              media.withMedia > 0 && media.mediaBytes > 0
+                ? html`<li
+                    class="flex items-baseline justify-between gap-3 border-b border-[#F0F0EC] py-2.5 text-[13px] last:border-b-0 last:pb-0.5"
+                  >
+                    <span class="text-muted">Media size</span>
+                    <span class="font-semibold text-ink tabular-nums">${formatBytes(media.mediaBytes)}</span>
+                  </li>`
+                : nothing
+            }
+            ${leftOutRows
+              .filter(([count]) => count > 0)
+              .map(
+                ([count, label]) =>
+                  html`<li
+                    class="flex items-baseline justify-between gap-3 border-b border-[#F0F0EC] py-2.5 text-[13px] last:border-b-0 last:pb-0.5"
+                  >
+                    <span class="flex items-center gap-2 text-muted">
+                      <span aria-hidden="true" class="size-2 flex-none rounded-[2px] bg-line-strong"></span>
+                      <span>${label} <span class="text-xs text-ended">· skipped</span></span>
+                    </span>
+                    <span class="font-medium text-muted tabular-nums">${count.toLocaleString('en')}</span>
+                  </li>`,
+              )}
+          </ul>
+        </section>
+      </div>
       ${this.footer(next(toCopy))}`;
   }
 }

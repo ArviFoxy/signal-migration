@@ -182,7 +182,7 @@ describe('the workflow', () => {
     page.started.at(-1)!.crash();
     await migrate(page);
     expect(page.workflow.notice).toBe(
-      "Telegram's library stopped after an internal error and was restarted. (TDLib: Aborted())",
+      "Telegram's library restarted automatically after a known TDLib issue. No progress was lost; the migration is continuing as normal. (TDLib: Aborted())",
     );
     expect(new Set(states)).toEqual(new Set(['signed-in']));
     expect(page.started.length).toBe(1);

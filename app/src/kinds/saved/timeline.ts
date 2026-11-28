@@ -54,7 +54,7 @@ export type AxisTick = {
 const MS_PER_DAY = 86_400_000;
 const SHORT_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
-const localDayOf = (seconds: number): LocalDay => {
+export const localDayOf = (seconds: number): LocalDay => {
   const date = new Date(seconds * 1000);
   return { year: date.getFullYear(), month: date.getMonth(), day: date.getDate() };
 };
@@ -78,6 +78,9 @@ export function localDayAt(timeline: Pick<Timeline, 'firstDay'>, dayOffset: numb
 
 /** "Oct 23, 2018": a short, unambiguous date label. */
 export const formatDay = (day: LocalDay): string => `${SHORT_MONTHS[day.month]} ${day.day}, ${day.year}`;
+
+/** "Sep 12": compact month-and-day label when the year is unnecessary. */
+export const formatMonthDay = (day: LocalDay): string => `${SHORT_MONTHS[day.month]} ${day.day}`;
 
 /** Short unit label for the histogram's scale marker ("14 / mo"). */
 export const UNIT_LABEL: Record<BucketUnit, string> = {

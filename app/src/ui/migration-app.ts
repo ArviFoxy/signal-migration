@@ -298,7 +298,7 @@ export class MigrationApp extends LightElement {
       )}
       <fieldset class="flex min-w-0 flex-col gap-3">
         <legend class="mb-3 text-sm font-semibold">From Telegram</legend>
-        ${choice('stickers', 'Sticker packs')} ${choice('friends', 'Find your Telegram friends on Signal')}
+        ${choice('stickers', 'Sticker packs')} ${choice('friends', 'Find Telegram friends on Signal (by phone number)')}
         ${choice('saved', 'Saved Messages')}
       </fieldset>
       ${stickyFooter(
@@ -458,10 +458,18 @@ export class MigrationApp extends LightElement {
                 ? { kind: 'failed' }
                 : { kind: 'looking' };
         const savedCopy = w.savedCopy;
+        const savedWork = w.savedWork;
         const saved: MigrateSaved | null = !w.chosen.saved
           ? null
           : savedCopy
-            ? { kind: 'ready', toCopy: savedCopy.toCopy, copied: savedCopy.copied, wait: w.savedWait }
+            ? {
+                kind: 'ready',
+                toCopy: savedCopy.toCopy,
+                copied: savedCopy.copied,
+                completedWork: savedWork?.completedWork,
+                remainingWork: savedWork?.remainingWork,
+                wait: w.savedWait,
+              }
             : w.saved.kind === 'failed'
               ? { kind: 'failed' }
               : { kind: 'reading' };
@@ -473,6 +481,8 @@ export class MigrationApp extends LightElement {
           .friends=${friends}
           .saved=${saved}
           .run=${w.migrationRun}
+          .signalDeviceName=${w.signal.deviceName}
+          .telegramSession=${w.telegramSessionLabel}
           @retry=${() => w.tryAgain()}
           @finish=${() => w.finish()}
           @back-to-start=${() => w.goTo('start')}
@@ -510,12 +520,20 @@ export class MigrationApp extends LightElement {
     switch (banner.kind) {
       case 'none':
         return nothing;
-      case 'notice':
+      case 'notice': {
+        // Keep trailing debug context (`(TDLib: ...)` or `[msg ..., run ...]`) readable and copyable in a quieter
+        // monospace line below the plain message so expected recoveries don't look alarming.
+        const split = /^(.*?)\s+(\(TDLib: .+\)|\[[^\]]+\])$/.exec(banner.message);
+        const headline = split ? split[1] : banner.message;
+        const detail = split ? split[2] : null;
         return html`<div
           role="alert"
           class="fixed bottom-6 left-1/2 z-50 flex w-[min(560px,calc(100vw-32px))] -translate-x-1/2 items-start gap-3 rounded-xl bg-ink px-4 py-3 text-sm text-white shadow-[0_8px_32px_rgba(20,20,30,0.3)]"
         >
-          <span class="flex-1">${banner.message}</span>
+          <span class="min-w-0 flex-1">
+            <span class="block">${headline}</span>
+            ${detail ? html`<span class="mt-1 block font-mono text-xs break-words text-white/65">${detail}</span>` : nothing}
+          </span>
           ${
             banner.retryable
               ? html`<button type="button" class="cursor-pointer font-semibold text-white" @click=${() => w.tryAgain()}>
@@ -535,6 +553,7 @@ export class MigrationApp extends LightElement {
             ×
           </button>
         </div>`;
+      }
       default:
         return assertNever(banner);
     }

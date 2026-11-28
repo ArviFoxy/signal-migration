@@ -703,6 +703,260 @@ const uiTests = {
 
     return { reviewText, runningHeader, friendsText, savedText, connectionsText, stoppedHeader, stoppedButtons };
   },
+
+  async savedStepOrderPreviewAndBreakdown() {
+    const host = clearBody();
+    const messages: SavedMessage[] = [
+      { id: 1, date: Date.UTC(2020, 0, 15, 12) / 1000, kind: 'text', body: 'first note', styles: [] },
+      {
+        id: 2,
+        date: Date.UTC(2023, 5, 10, 12) / 1000,
+        kind: 'photo',
+        body: 'photo caption',
+        styles: [],
+        media: { file: { run: 1, fileId: 10, remoteId: 'r10' }, size: 2 * 1024 * 1024, contentType: 'image/jpeg' },
+      },
+      { id: 3, date: Date.UTC(2025, 8, 12, 12) / 1000, kind: 'text', body: 'latest note', styles: [] },
+      {
+        id: 4,
+        date: Date.UTC(2025, 8, 13, 12) / 1000,
+        kind: 'file',
+        body: '',
+        styles: [],
+        media: {
+          file: { run: 1, fileId: 11, remoteId: 'r11' },
+          size: 110 * 1024 * 1024,
+          contentType: 'application/zip',
+        },
+      },
+    ];
+    const { workflow } = makeWorkflow(
+      setup('saved', {
+        telegram: signedIn,
+        signal: linked,
+        chosen: { stickers: false, friends: false, saved: true },
+        saved: { kind: 'read', instance: 'ui-1', attempt: 1, messages },
+        savedFrom: null,
+      }),
+    );
+    const app = document.createElement('migration-app') as MigrationApp;
+    app.workflow = workflow;
+    host.appendChild(app);
+    await app.updateComplete;
+    await tick();
+
+    const el = app.querySelector('saved-step') as SavedStep;
+    const preview = el.querySelector('section[aria-label="How messages appear in Note to Self"]') as HTMLElement;
+    const breakdown = el.querySelector('section[aria-label="What is copied"]') as HTMLElement;
+    const previewRect = preview.getBoundingClientRect();
+    const breakdownRect = breakdown.getBoundingClientRect();
+    const fullText = el.textContent ?? '';
+    const previewText = preview.textContent ?? '';
+    const breakdownText = breakdown.textContent ?? '';
+
+    // Move cutoff forward to 2023-06-10 and verify the preview's oldest date updates dynamically.
+    workflow.state = setup('saved', {
+      telegram: signedIn,
+      signal: linked,
+      chosen: { stickers: false, friends: false, saved: true },
+      saved: { kind: 'read', instance: 'ui-1', attempt: 1, messages },
+      savedFrom: Date.UTC(2023, 5, 10, 0) / 1000,
+    });
+    workflow.dispatchEvent(new Event('change'));
+    await app.updateComplete;
+    await tick();
+    const narrowedPreviewText = preview.textContent ?? '';
+    const narrowedBreakdownText = breakdown.textContent ?? '';
+
+    // Select None (after last message) and verify empty preview state.
+    workflow.state = setup('saved', {
+      telegram: signedIn,
+      signal: linked,
+      chosen: { stickers: false, friends: false, saved: true },
+      saved: { kind: 'read', instance: 'ui-1', attempt: 1, messages },
+      savedFrom: Date.UTC(2026, 0, 1, 0) / 1000,
+    });
+    workflow.dispatchEvent(new Event('change'));
+    await app.updateComplete;
+    await tick();
+    const nonePreviewText = preview.textContent ?? '';
+
+    return {
+      sideBySide: previewRect.right <= breakdownRect.left + 1 && Math.abs(previewRect.top - breakdownRect.top) <= 1,
+      stacked: previewRect.bottom <= breakdownRect.top + 1,
+      overflow: document.documentElement.scrollWidth - window.innerWidth,
+      fullText,
+      previewText,
+      breakdownText,
+      narrowedPreviewText,
+      narrowedBreakdownText,
+      nonePreviewText,
+    };
+  },
+
+  async doneStepDoubleCheckColumns() {
+    const host = clearBody();
+    const { workflow } = makeWorkflow({
+      ...session({
+        telegram: { kind: 'off', method: 'qr', signedOut: true, error: null },
+        signal: { kind: 'off', deviceName: 'My custom browser', unlinked: 'at-finish', error: null, attempts: 0 },
+        chosen: { stickers: false, friends: true, saved: true },
+        friendsAdded: { aci: device.aci, count: 5 },
+        savedDone: { aci: device.aci, copied: 388 },
+      }),
+      kind: 'done',
+    });
+    workflow.telegramSessionLabel = {
+      deviceModel: 'Web browser',
+      appLine: 'MigratiOwO Signal migration, TDLib 1.8.70',
+    };
+    const app = document.createElement('migration-app') as MigrationApp;
+    app.workflow = workflow;
+    host.appendChild(app);
+    await app.updateComplete;
+    await tick();
+
+    const section = app.querySelector('section[aria-label="Double-check both apps"]') as HTMLElement;
+    const tg = section.querySelector('article[aria-label="Double-check Telegram"]') as HTMLElement;
+    const sig = section.querySelector('article[aria-label="Double-check Signal"]') as HTMLElement;
+    const tgRect = tg.getBoundingClientRect();
+    const sigRect = sig.getBoundingClientRect();
+
+    return {
+      sideBySide: tgRect.right <= sigRect.left + 1 && Math.abs(tgRect.top - sigRect.top) <= 1,
+      stacked: tgRect.bottom <= sigRect.top + 1,
+      overflow: document.documentElement.scrollWidth - window.innerWidth,
+      heading: section.querySelector('h2')?.textContent?.trim() ?? '',
+      tgText: tg.textContent ?? '',
+      sigText: sig.textContent ?? '',
+    };
+  },
+
+  async migrateStepIndependentEtas() {
+    const host = clearBody();
+    let clockMs = 1_000_000;
+    const makePack = (rank: number, state: 'in-signal' | 'uploading' | 'to-upload') => ({
+      pack: {
+        setId: `s${rank}`,
+        title: `Pack ${rank}`,
+        stickers: Array.from({ length: 10 }, (_, i) => ({
+          fileId: rank * 100 + i,
+          uniqueId: `u-${rank}-${i}`,
+          emoji: '🦊',
+          format: 'webp' as const,
+          thumbnail: null,
+        })),
+      },
+      rank,
+      identity: { sourceId: new Uint8Array(32), lookupKey: new Uint8Array(32) },
+      selected: true,
+      state,
+      packId: null,
+      packKey: null,
+      thumbnails: [],
+      prepared: false,
+      progress: state === 'uploading' ? { done: 0, total: 10 } : null,
+      conversion: null,
+      error: null,
+    });
+    const entries = Array.from({ length: 14 }, (_, i) => makePack(i + 1, i === 0 ? 'uploading' : 'to-upload'));
+    const migration = new EventTarget() as unknown as MigrateStep['migration'] & {
+      entries: typeof entries;
+      selected: typeof entries;
+      current: (typeof entries)[number] | null;
+      uploadQueue: typeof entries;
+      phase: string;
+      uploadAllowedAt: number | null;
+      uploadIntervalMs: number;
+      announceError: string | null;
+      unannounced: number;
+      stopReason: string | null;
+      wasOnSignal: () => boolean;
+      wasAlreadyInSignal: () => boolean;
+    };
+    Object.assign(migration, {
+      entries,
+      selected: entries,
+      current: entries[0],
+      uploadQueue: entries,
+      phase: 'running',
+      uploadAllowedAt: null,
+      uploadIntervalMs: 72 * 60_000,
+      announceError: null,
+      unannounced: 0,
+      stopReason: null,
+      wasOnSignal: () => false,
+      wasAlreadyInSignal: () => false,
+    });
+
+    const el = document.createElement('migrate-step') as MigrateStep;
+    el.now = () => clockMs;
+    el.stickers = true;
+    el.migration = migration;
+    el.run = { ended: false, completed: false, canRetry: false, failed: false, ending: false, finished: false };
+    el.saved = { kind: 'ready', toCopy: 100, copied: 0, completedWork: 0, remainingWork: 620, wait: null };
+    host.appendChild(el);
+    await el.updateComplete;
+
+    const savedText = () => el.querySelector('section[aria-label="Saved Messages"]')?.textContent ?? '';
+    const packsText = () => el.querySelector('section[aria-label="Sticker packs"]')?.textContent ?? '';
+    const initialSaved = savedText();
+    const initialPacks = packsText();
+
+    // Advance Saved Messages alone (20 work in 10s => 2 work/s; 600 remaining => 300s = About 5 min left).
+    clockMs += 5_000;
+    el.saved = { kind: 'ready', toCopy: 100, copied: 2, completedWork: 10, remainingWork: 610, wait: null };
+    await el.updateComplete;
+    clockMs += 5_000;
+    el.saved = { kind: 'ready', toCopy: 100, copied: 4, completedWork: 20, remainingWork: 600, wait: null };
+    await el.updateComplete;
+    const savedWarmedUp = savedText();
+    const packsStillWarming = packsText();
+
+    // Advance Sticker packs independently (2 packs / 20 work in 10s active => 120 remaining = ~1 min, wait: make it slower
+    // so it's unambiguously "About 2 min left": 20 work in 20s => 1 work/s, 120 remaining => 120s = About 2 min left).
+    clockMs += 5_000;
+    entries[0].state = 'in-signal';
+    entries[0].progress = null;
+    entries[1].state = 'uploading';
+    entries[1].progress = { done: 0, total: 10 };
+    migration.current = entries[1];
+    migration.dispatchEvent(new Event('change'));
+    await el.updateComplete;
+
+    clockMs += 5_000;
+    entries[1].state = 'in-signal';
+    entries[1].progress = null;
+    entries[2].state = 'uploading';
+    entries[2].progress = { done: 0, total: 10 };
+    migration.current = entries[2];
+    migration.dispatchEvent(new Event('change'));
+    await el.updateComplete;
+    const packsWarmedUp = packsText();
+
+    // Pause Saved Messages on a 2-minute rate limit: its ETA jumps by 2 min while Sticker packs stays independent.
+    el.saved = {
+      kind: 'ready',
+      toCopy: 100,
+      copied: 4,
+      completedWork: 20,
+      remainingWork: 600,
+      wait: { service: 'Signal', until: clockMs + 120_000 },
+    };
+    await el.updateComplete;
+    const savedThrottled = savedText();
+    const packsWhileSavedThrottled = packsText();
+
+    return {
+      initialSaved,
+      initialPacks,
+      savedWarmedUp,
+      packsStillWarming,
+      packsWarmedUp,
+      savedThrottled,
+      packsWhileSavedThrottled,
+    };
+  },
 };
 
 declare global {

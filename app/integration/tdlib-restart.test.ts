@@ -91,7 +91,7 @@ it('restarts real tdweb cleanly after a fatal error without BroadcastChannel dea
   expect(report.run1State).toBe('authorizationStateWaitPhoneNumber');
   expect(report.run2State).toBe('authorizationStateWaitPhoneNumber');
   expect(report.runCount).toBe(2);
-  expect(report.fatalEvents).toEqual([['simulated fatal', true]]);
+  expect(report.fatalEvents).toEqual([['simulated fatal · run 1 · after syncDatabase', true]]);
   expect(report.syncResults).toEqual(['ok', 'ok']);
   expect(tab.errors).toEqual([]);
 }, 30_000);
