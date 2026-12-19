@@ -193,15 +193,16 @@ the browser itself (outside availability and the traffic metadata described abov
 those guarantees by serving modified code, so hosting the static frontend on GitHub Pages with signed build provenance
 removes the server from code delivery without requiring the server itself to be attested.
 
-Publishing a `v*` release triggers `.github/workflows/release.yml`, which builds the web app fresh from source on a
-GitHub-hosted runner (without reusing cached build outputs), signs a single SLSA v1.0 build provenance attestation
-covering every deployed file via GitHub Artifact Attestations (`actions/attest`), and deploys the static files and
-Sigstore bundle (`attestation.sigstore.json`) to GitHub Pages.
+Pushing a signed `v*` tag triggers `.github/workflows/release.yml`, which builds both the static web app and the
+Debian 13 server bundle (`signal-migration-<tag>-linux-amd64.tar.gz`) fresh from source on a GitHub-hosted runner
+(without reusing cached build outputs), signs SLSA v1.0 build provenance attestations via GitHub Artifact Attestations
+(`actions/attest`), publishes an immutable GitHub Release with the server tarball attached, and deploys the static files
+and Sigstore bundle (`attestation.sigstore.json`) to GitHub Pages.
 
 On startup, the page verifies `attestation.sigstore.json` in the browser (`app/src/attestation/`) against the pinned
 Sigstore Public Good root (`app/src/attestation/trusted-root.json`): the Fulcio X.509 certificate chain and Certificate
 Transparency SCT, the Rekor transparency log inclusion proof and checkpoint, the GitHub Actions OIDC identity
-(repository, `github-hosted` runner, `release` trigger, `refs/tags/v*`, and `.github/workflows/release.yml`), and the
+(repository, `github-hosted` runner, `push` trigger, `refs/tags/v*`, and `.github/workflows/release.yml`), and the
 DSSE signature over the in-toto statement. It then checks the SHA-256 digests of `index.html` and the loaded scripts and
 stylesheets against the signed subject list, and checks lazy WebAssembly modules and workers before instantiating them.
 When verified, the sidebar shows a green shield linking directly to GitHub's attestation page.
