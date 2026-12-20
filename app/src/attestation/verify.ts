@@ -60,7 +60,7 @@ export type AttestationPolicy = {
 export const DEFAULT_ATTESTATION_POLICY: AttestationPolicy = {
   repository: GITHUB_REPOSITORY,
   workflowPath: RELEASE_WORKFLOW_PATH,
-  trigger: 'release',
+  trigger: 'push',
   refPattern: DEFAULT_TAG_REF_PATTERN,
 };
 
@@ -202,7 +202,7 @@ export async function verifyAttestationBundle(
   await verifier.loadSigstoreRoot(trustedRoot);
 
   const repositoryUri = `https://github.com/${policyConfig.repository}`;
-  const trigger = policyConfig.trigger ?? 'release';
+  const trigger = policyConfig.trigger ?? 'push';
   const refPattern = policyConfig.refPattern ?? DEFAULT_TAG_REF_PATTERN;
   const releaseIdentity = new ReleaseIdentityPolicy(policyConfig.repository, policyConfig.workflowPath, refPattern);
 

@@ -63,11 +63,12 @@ describe('Sigstore build attestation verification', () => {
 
   // Detects: an attacker replaying a valid GitHub Actions attestation from another repository, workflow, trigger, or ref.
   it('rejects a real attestation that violates repository, workflow, trigger, or tag policy', async () => {
+    expect(DEFAULT_ATTESTATION_POLICY.trigger).toBe('push');
     await expect(verifyAttestationBundle(realCliBundle, DEFAULT_ATTESTATION_POLICY)).rejects.toThrow();
     await expect(
       verifyAttestationBundle(realCliBundle, { ...cliPolicy, workflowPath: '.github/workflows/release.yml' }),
     ).rejects.toThrow();
-    await expect(verifyAttestationBundle(realCliBundle, { ...cliPolicy, trigger: 'release' })).rejects.toThrow();
+    await expect(verifyAttestationBundle(realCliBundle, { ...cliPolicy, trigger: 'push' })).rejects.toThrow();
     await expect(
       verifyAttestationBundle(realCliBundle, { ...cliPolicy, refPattern: /^refs\/tags\/(v[^\s/]+)$/ }),
     ).rejects.toThrow();
